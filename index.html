@@ -1582,6 +1582,7 @@ const ORDERS_STALE_MS = 15000; // 15 detik — di bawah ini, buka tab Prep/Menu 
 // (lihat log 12-13 Agt 2026). Fix: kalau fetch yg sama masih jalan, tap berikutnya numpang promise yg ada,
 // gak nembak fetch baru sama sekali.
 let ordersFetchPromise = null;
+let ordersFetchFailed = false;
 let menuFetchPromise = null;
 let customersFetchPromise = null;
 let saldoFetchPromise = null;
@@ -1823,7 +1824,7 @@ function recoverStalePending(o){
 function savePrepCache(orders){
   try{
     const win = prepWindowDates();
-    const bounded = orders.filter(o=>win.includes(o.delivery_date) && !o._demo);
+    const bounded = orders.filter(o=>(o._pending || o._failed || win.includes(o.delivery_date)) && !o._demo);
     localStorage.setItem(PREP_CACHE_KEY, JSON.stringify({ orders: bounded, cachedAt: Date.now() }));
   } catch(e){ /* localStorage penuh/nggak ada — nggak fatal, cache aja dilewatin */ }
 }
@@ -1968,6 +1969,11 @@ async function apiGet(action, params, opts){
     if(json.status !== 'ok'){
       const err = new Error(json.message || 'Error');
       err.status = json.status; // 'not_registered' dipake caller (Riwayat/Saldo) buat nampilin "Sign in dulu" tanpa toast error
+      if(json.status === 'not_registered' && staffSession && merged.session_token === staffSession.session_token){
+        try{ localStorage.setItem(SESSION_EXPIRED_KEY, '1'); }catch(e){}
+        clearStaffSession();
+        showToast('Sesi login abis / gak valid lagi — sign in ulang ya');
+      }
       throw err;
     }
     return json.data;
@@ -1989,6 +1995,7 @@ async function apiPost(action, payload){
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // hindari CORS preflight
         body: JSON.stringify({ action, payload: mergedPayload }),
+        keepalive: action === 'add_order' || action === 'update_order',
         signal: controller.signal
       });
     } catch(e){
@@ -4229,12 +4236,14 @@ async function loadOrders(){
       if(mySeq !== ordersFetchSeq) return false; // ada loadOrders() lain yg lebih baru nyusul — hasil ini basi, buang
       applyRecentToggleGuards(fresh); // biar field yg baru aja di-tap gak ketiban data lama dari fetch ini
       allOrders = mergeLocalPendingOrders(fresh); // order _demo/_pending/_failed dilindungin, gak ketimpa fetch ini
+      ordersFetchFailed = false;
       lastOrdersFetchAt = Date.now(); // dipake guard staleness di renderBesok()/refreshMenuStokContext() biar gak fetch ulang tiap ganti tab
       return true;
     } catch(e){
       if(mySeq !== ordersFetchSeq) return false; // sama — request ini udah basi, gak perlu ganggu state
       // not_registered = belum login (device coba-coba / sesi expired), BUKAN error server —
       // gak usah toast tiap kali app dibuka di device yang emang belum sign in.
+      ordersFetchFailed = true;
       if(e.status !== 'not_registered') showToast('Gagal ambil orderan: ' + e.message);
       allOrders = mergeLocalPendingOrders(allOrders.filter(o=>!o._demo)); // FIX 17 Nov 2026: snapshot data lama diambil SEKARANG (bukan pas fetch mulai) — kalau Prep baru muat cache selama fetch prefetch init jalan, cache itu gak ikut kebuang. Gagal fetch — tetep pake data lama drpd kosong; order _demo/_pending/_failed yang dibuat SELAMA fetch ini jalan ikut dipertahankan
       return false;
@@ -4456,6 +4465,12 @@ function autoRetryFailedOrders(){
   allOrders.filter(o => o._failed && !o._demo).forEach(o => retryFailedOrder(o.order_id, true));
 }
 document.addEventListener('visibilitychange', autoRetryFailedOrders);
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState !== 'visible' || !staffSession) return;
+  const tab = document.querySelector('.tab.active');
+  if(tab && tab.id === 'tab-besok') renderBesok();
+  if(tab && tab.id === 'tab-menu') refreshMenuStokContext();
+});
 window.addEventListener('online', autoRetryFailedOrders);
 setInterval(autoRetryFailedOrders, 20000);
 async function deleteCurrentOrder(){
@@ -4984,7 +4999,7 @@ function renderBesokList(){
     .sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0)); // FIX 18 Sep 2026: terbaru di atas
   if(todays.length===0){
     activeItemFilter = null;
-    area.innerHTML = `<p class="section-sub" style="margin-top:0;">${formatDateLong(target)}</p><div class="empty-state"><div class="glyph">📭</div>Belum ada orderan buat tanggal ini.</div>`;
+    area.innerHTML = `<p class="section-sub" style="margin-top:0;">${formatDateLong(target)}</p><div class="empty-state"><div class="glyph">📭</div>${(!staffSession || lastOrdersFetchAt) ? 'Belum ada orderan buat tanggal ini.' : ordersFetchFailed ? 'Gagal ambil data terbaru. Tap tab Prep buat coba lagi.' : 'Lagi ambil data terbaru…'}</div>`;
     return;
   }
   // Pill produk cuma ngitung orderan yang BELUM dicentang (sisa yang masih perlu disiapin).
@@ -5906,8 +5921,28 @@ let layarStack = [];
 // / optimize pushState beruntun yang keliatan "identik" — belum tentu ini akar masalahnya di device
 // Shakies (gesture back susah di-reproduce di simulator), tapi ini langkah aman & gak ada ruginya.
 function pushSentinel(){
-  history.pushState({ __sentinel: Date.now() + '-' + Math.random() }, '');
+  history.pushState({ __sentinel: Date.now() + '-' + Math.random(), d: historyDepth() + 1 }, '');
 }
+// 17 Des 2026: bantalan back (pola Family Tree). Tiap layar disentuh, isi lagi sampai ada BACK_SPARE entri cadangan.
+// history.back()/go(-n) sifatnya relatif, jadi cadangan di bawah gak mengganggu hitungan layarStack.
+const BACK_SPARE = 8;
+function historyDepth(){ return (history.state && history.state.d) || 0; }
+// Sebelum layar pernah disentuh, Chrome bisa melewati entri history buatan -> pakai CloseWatcher (Android Chrome; iOS gak punya, dilewati).
+let backWatcher = null, sudahDisentuh = false;
+function toggleExitWarning(){ exitWarningShown ? hideExitWarning() : showExitWarning(); }
+function watchBack(){
+  if(window.LATIHAN || sudahDisentuh || !window.CloseWatcher) return;
+  try{
+    backWatcher = new CloseWatcher();
+    backWatcher.onclose = () => { backWatcher = null; layarStack.length ? kembaliLayar() : toggleExitWarning(); setTimeout(watchBack); };
+  }catch(e){}
+}
+document.addEventListener('pointerup', () => {
+  sudahDisentuh = true;
+  if(backWatcher){ backWatcher.destroy(); backWatcher = null; }
+  if(window.LATIHAN || pendingSkipPops) return;
+  while(historyDepth() < layarStack.length + BACK_SPARE) pushSentinel();
+}, true);
 function pushLayar(undoFn){
   layarStack.push(undoFn);
   pushSentinel();
@@ -5977,7 +6012,8 @@ function confirmExitApp(){
   // biar OS/Chrome yg ambil alih (minimize/close) begitu stack abis. Kalo browser tab biasa
   // (bukan standalone), ini bakal balik ke halaman sebelum app — itu emang expected.
   pendingSkipPops = true;
-  history.go(-(layarStack.length + 5));
+  const d = historyDepth();
+  history.go(history.length > d + 1 ? -(d + 1) : -d); // go() di luar jangkauan = diam saja, jadi hitung pas
 }
 window.addEventListener('popstate', function(){
   if(pendingSkipPops){ pendingSkipPops = false; return; } // udah dihandle sinkron di tempat lain
@@ -5990,7 +6026,7 @@ window.addEventListener('popstate', function(){
     pushSentinel(); // sama kayak jalur exit-warning di bawah: entry yang barusan kepake back diganti baru
     return;
   }
-  showExitWarning(); // muncul lagi meskipun udah kebuka — itu yg bikin efek "loop"
+  toggleExitWarning(); // back = muncul, back lagi = hilang, terus berulang
   pushSentinel(); // v3 sempet nunda ini pake setTimeout — DIBALIKIN ke sinkron, lihat komentar
   // panjang di atas fungsi ini soal kenapa nunda malah lebih parah (History Manipulation
   // Intervention butuh entry baru dibikin SINKRON dalem gesture user, bukan di task terpisah).
@@ -6090,9 +6126,13 @@ bindDateDisplay('riwayatDateTo', 'riwayatDateToDisplay', { placeholder: 'Sampai 
   // apapun kebuka) langsung keluar app dari nol (gak ada popstate yang sempet ke-trigger).
   // Lihat blok "BACK BUTTON ANDROID" di atas buat mekanisme lengkapnya.
   pushSentinel();
+  watchBack();
   loadStaffSession();
   updateSessionBanner();
   if(window.LATIHAN){ window.sesiAsli = staffSession; document.getElementById('latihanBar').style.display = 'flex'; }
+  // 17 Des 2026: muat order simpanan HP PALING AWAL (tab apa pun). Dulu allOrders baru diisi pas buka Prep, jadi prefetch /
+  // order baru bisa menimpa cache dan order yang belum terkirim hilang. _pending dari sesi lalu = sudah putus -> _failed (diulang otomatis).
+  allOrders = (loadPrepCache() || []).map(o => Object.assign(o._pending ? recoverStalePending(Object.assign({}, o, { updated_at: '2000-01-01' })) : o, { _autoTries: 0 }));
   syncPushSubscription(); // gak di-await, diam-diam (lihat blok PUSH NOTIFICATION ORDER BARU)
   loadSaldoMapFromCache();
 
@@ -6112,6 +6152,7 @@ bindDateDisplay('riwayatDateTo', 'riwayatDateToDisplay', { placeholder: 'Sampai 
     try{ history.replaceState(null, '', location.pathname); }catch(e){}
     openShareMenu();
   }
+  autoRetryFailedOrders(); // order yang belum terkirim dari sesi lalu dikirim sekarang juga
   loadCustomers();
   loadCustomerSaldoMap();
   // Prefetch orderan di background (gak di-await) begitu app dibuka, biar pas tab Prep/Riwayat

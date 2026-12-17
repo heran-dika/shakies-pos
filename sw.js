@@ -20,7 +20,7 @@
 // v8 — 15 Oktober 2026: push 'alarm' (rekap order jam 04.00) pakai requireInteraction + getar panjang.
 // v9 — 5 November 2026: rilis fitur Hampers (layar Hampers, tombol Hampers di tab Order, pengingat push hampers).
 // v10 — 5 November 2026: pill Hampers di tab Order jadi shortcut ke layar Hampers (hilang kalau tidak ada periode berjalan); default tanggal periode/pesanan.
-const CACHE_NAME = 'shakies-pos-v11';
+const CACHE_NAME = 'shakies-pos-v12';
 
 // Halaman yang dibuka pas notif order di-klik dan gak ada tab app yang lagi kebuka.
 // Bisa di-override Worker lewat field `url` di payload push.
@@ -67,18 +67,20 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Network-first buat file app sendiri (index.html, menu.html, manifest, icon).
-  event.respondWith(
-    fetch(req, { cache: 'no-cache' }) // revalidate ke server (ETag/304) tiap request, bukan dari cache HTTP
-      .then((res) => {
+  const net = fetch(req, { cache: 'no-cache' }) // revalidate ke server (ETag/304) tiap request, bukan dari cache HTTP
+    .then((res) => {
+      if (res.ok) {
         const resClone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone)).catch(() => {});
-        return res;
-      })
-      .catch(() =>
-        // Offline / network gagal — baru fallback ke cache. Kalau path spesifiknya juga
-        // gak ada di cache, fallback ke index.html biar app tetep kebuka (bukan blank error).
-        caches.match(req).then((cached) => cached || caches.match('./index.html'))
-      )
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone)).catch(() => {}));
+      }
+      return res;
+    });
+  event.waitUntil(net.catch(() => {}));
+  // Sinyal jelek: kalau 3 detik belum dijawab dan sudah ada simpanan, buka dari simpanan (network tetap jalan buat update).
+  const cadangan = () => caches.match(req, { ignoreSearch: req.mode === 'navigate' });
+  const lambat = new Promise((resolve) => setTimeout(resolve, 3000)).then(cadangan).then((c) => c || net);
+  event.respondWith(
+    Promise.race([net, lambat]).catch(() => cadangan().then((c) => c || caches.match('./index.html')))
   );
 });
 
