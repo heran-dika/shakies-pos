@@ -2,6 +2,61 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
+<script>
+// MODE LATIHAN (?latihan=1): penyimpanan di memori + server tiruan. Data asli nggak dibaca & nggak ditulis.
+window.LATIHAN = new URLSearchParams(location.search).get('latihan') === '1';
+if(window.LATIHAN) (function(){
+  try{
+    var toko={'staff-session-v1':JSON.stringify({session_token:'latihan',alias:'latihan',email:'contoh@gmail.com',is_owner:true,role:'owner',signed_in_at:Date.now()})};
+    var ls={getItem:function(k){return k in toko?toko[k]:null},setItem:function(k,v){toko[k]=String(v)},removeItem:function(k){delete toko[k]}};
+    Object.defineProperty(window,'localStorage',{configurable:true,value:ls});
+    if(window.localStorage!==ls) throw new Error('isolasi gagal');
+    // jangan sentuh langganan push HP yang asli
+    if(window.PushManager){ PushManager.prototype.getSubscription=function(){return Promise.resolve(null)}; PushManager.prototype.subscribe=function(){return Promise.reject(new Error('Mode Latihan'))}; }
+    var asliFetch=window.fetch.bind(window), MENU=null, KONTAK={no_wa:'',alamat:''};
+    window.ORDERS=[]; window.SALDO=0; window.KONTAK=KONTAK;
+    if(navigator.clipboard) Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:function(){return Promise.resolve('2 x '+(MENU?MENU[0].nama:'Donat'))},writeText:function(){return Promise.resolve()}}});
+    var jawab=function(d){return new Response(JSON.stringify({status:'ok',data:d}))};
+    async function ambilMenu(u){ // satu-satunya request ke server asli: baca daftar menu (publik). Stok diganti angka contoh.
+      if(!MENU){
+        var list; try{ list=(await (await asliFetch(u,{cache:'no-store'})).json()).data; }catch(e){}
+        if(!list||!list.length) list=['Donat Contoh','Roti Contoh','Matcha Contoh'].map(function(n,i){return {row:i+1,item_id:'0100'+(i+1)+'01012026',kategori:'Contoh',nama:n,harga:10000,aktif:true}});
+        MENU=list.map(function(m){return Object.assign({},m,{stok:12,stok_induk:'',unlimited:false,aktif:true})});
+      }
+      return jawab(MENU);
+    }
+    window.fetch=async function(u,o){
+      var url=String(u&&u.url||u), post=((o&&o.method)||'GET').toUpperCase()!=='GET';
+      if(url.indexOf('pos.shakies.workers.dev')<0){ if(post) throw new Error('Mode Latihan'); return asliFetch(u,o); }
+      var q={}; try{ q=o&&o.body?JSON.parse(o.body):{}; }catch(e){}
+      q=Object.assign({},q,q.payload||{});
+      var a=q.action||(url.split('action=')[1]||'').split('&')[0];
+      if(a==='get_menu') return ambilMenu(url);
+      var id=MENU?MENU[0].item_id:'';
+      var cust={customer_id:'c1',display_name:'Bu Contoh',total_orders:3,total_spend:150000,last_order_date:'2026-12-10',first_order_date:'2026-09-01',saldo:null,items:[],orders_30d:1,spend_30d:50000,orders_365d:3,spend_365d:150000,no_wa:KONTAK.no_wa,alamat:KONTAK.alamat};
+      var tarif={upah_bulan:3000000,upah_pembagi:173,listrik_per_kwh:1500,daya_ac_watt:400,lpg_per_tabung:200000,lpg_kg_per_tabung:12,gas_kg_per_jam:0.2};
+      if(a==='update_customer_contact'){ ['no_wa','alamat'].forEach(function(k){ if(k in q){ KONTAK[k]=q[k]; ORDERS.forEach(function(x){x[k==='no_wa'?'kontak_wa':'kontak_alamat']=q[k]}); } }); return jawab(KONTAK); }
+      if(a==='add_order'){ var nid='latihan_'+Date.now(); ORDERS.unshift(Object.assign({},q,{order_id:nid,prepared:false,paid:false,created_at:new Date().toISOString()})); return jawab({order_id:nid}); }
+      if(a==='topup_saldo'){ SALDO+=Number(q.amount)||0; return jawab({customer_id:'c1'}); }
+      var F={
+        get_orders:JSON.parse(JSON.stringify(ORDERS)),
+        get_customers:['Bu Contoh','Bu Sari'],
+        get_customers_ltv:[cust,Object.assign({},cust,{customer_id:'c2',display_name:'Bu Sari'})],
+        get_customers_saldo:SALDO?[{nama:'Bu Contoh',customer_id:'c1',saldo_sisa:SALDO}]:[],
+        get_customer_profile:cust,
+        get_customer_saldo_detail:{saldo_real:SALDO,saldo_prep:0,saldo_sisa:SALDO,history:[]},
+        reconcile_saldo:{allocated_count:0},
+        get_resep_index:[{item_id:id,item_utama_id:id}],
+        get_bahan:[['Terigu',14000],['Gula',18000],['Air',1000],['Levain',12000]].map(function(x,i){return {id:i+1,nama:x[0]+' (contoh)',harga_per_kg:x[1],kategori:'bahan',opname_at:'2026-12-16',stok_dg:50000}}),
+        get_tarif:tarif,
+        get_resep:{item_id:id,resep_id:1,versi:1,tarif:tarif,bahan:[{bahan_id:1,qty_dg:5000},{bahan_id:2,qty_dg:500},{bahan_id:3,qty_dg:3000},{bahan_id:4,qty_dg:1000}],jangkar:{bahan_id:1,min_dg:2500,max_dg:20000,step_dg:500},proofing:[{n:'Proofing',mnt:60}],oven:[{atas:180,bawah:180,mnt:20}],packaging:[],catatan:'Resep contoh',kerja_mnt:null,pemisah:[],hasil:[{item_id:id,gramasi_dg:1000,jumlah_bawaan:5}]},
+        get_hampers:{periode:[{id:'p1',nama:'Natal (contoh)',buka:'2026-12-01',tutup:'2026-12-23',closed:false,pakets:[{id:'k1',periode_id:'p1',nama:'Paket A',harga:150000,isi:[{item_id:id,nama:MENU?MENU[0].nama:'',qty:2}]}]}],orders:[]}
+      };
+      return jawab(a in F?F[a]:[]);
+    };
+  }catch(e){ location.replace(location.pathname); }
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>POS Shakies</title>
 <link rel="manifest" href="manifest.json">
@@ -718,6 +773,11 @@
     </div>
   </header>
 
+  <div id="latihanBar" style="display:none;margin:8px 14px 0;padding:8px 12px;border-radius:10px;border:1px solid var(--gold);background:var(--gold-tint);font-size:13px;align-items:center;gap:8px;">
+    <b style="flex:1;">Mode Latihan — data contoh, tidak disimpan</b>
+    <button type="button" onclick="bukaPanduan()" style="border:1px solid var(--gold);background:#fff;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">Panduan</button>
+    <button type="button" onclick="keluarLatihan()" style="border:none;background:var(--jade-dark);color:#fff;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">Keluar</button>
+  </div>
   <div id="sessionBanner" onclick="openDeviceModal()" style="display:none;margin:8px 14px 0;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.35;cursor:pointer;"></div>
 
   <main>
@@ -966,12 +1026,22 @@
     <button type="button" class="secondary" id="hpPkDel" style="width:100%;margin-top:8px;color:var(--chili);border-color:var(--chili);display:none">Hapus paket</button>
   </div></div>
 
+  <!-- Panduan (dipakai di Mode Latihan) -->
+  <div class="modal-overlay hidden" id="panduanModal" onclick="if(event.target===this) kembaliLayar()">
+    <div class="modal-sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;">How to Use</h3>
+        <button onclick="kembaliLayar()" aria-label="Tutup" style="background:none;border:none;font-size:22px;color:var(--ink-soft);cursor:pointer;line-height:1;padding:4px;">×</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Staff sign-in modal -->
   <div class="modal-overlay hidden" id="deviceModal" onclick="if(event.target===this) kembaliLayar()">
     <div class="modal-sheet">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <h3 style="margin:0;" id="deviceModalTitle">Sign in Staff</h3>
-        <button onclick="kembaliLayar()" style="background:none;border:none;font-size:22px;color:var(--ink-soft);cursor:pointer;line-height:1;padding:4px;">×</button>
+        <div style="display:flex;align-items:center;gap:8px;"><button type="button" onclick="bukaLatihan()" style="border:1.5px solid var(--jade);background:var(--jade-tint);color:var(--jade-dark);border-radius:999px;padding:6px 12px;font:700 12px 'DM Sans',sans-serif;cursor:pointer;">How to Use</button><button onclick="kembaliLayar()" style="background:none;border:none;font-size:22px;color:var(--ink-soft);cursor:pointer;line-height:1;padding:4px;">×</button></div>
       </div>
       <div id="deviceLoggedInView" style="display:none;">
         <p style="margin-bottom:14px;">Sign in sebagai <b id="dliAlias">-</b>.</p>
@@ -2105,7 +2175,14 @@ function renderDeviceModalView(){
     title.textContent = 'Sign in Staff';
   }
 }
-function openDeviceModal(){ document.getElementById('deviceModal').classList.remove('hidden'); renderDeviceModalView(); pushLayar(closeDeviceModal); }
+function bukaPanduan(){ document.getElementById('panduanModal').classList.remove('hidden'); pushLayar(()=>document.getElementById('panduanModal').classList.add('hidden')); }
+function bukaLatihan(){
+  const belumAman = Object.keys(orderSelections).length || allOrders.some(o=>o._pending || o._failed);
+  if(belumAman && !confirm('Ada orderan yang belum tersimpan. Kalau masuk latihan, isian itu bisa hilang. Lanjut?')) return;
+  location.assign(location.pathname + '?latihan=1');
+}
+function keluarLatihan(){ location.replace(location.pathname); }
+function openDeviceModal(){ if(window.LATIHAN && !window.turAkun){ bukaPanduan(); return; } document.getElementById('deviceModal').classList.remove('hidden'); renderDeviceModalView(); pushLayar(closeDeviceModal); }
 function closeDeviceModal(){ document.getElementById('deviceModal').classList.add('hidden'); }
 // ==== AUTHORIZE EMAIL — kelola siapa yang boleh sign in (BARU 20 Sep 2026) ====
 // Backend: get_allowed_emails / add_allowed_email / delete_allowed_email (semua owner-only, dicek
@@ -6015,6 +6092,7 @@ bindDateDisplay('riwayatDateTo', 'riwayatDateToDisplay', { placeholder: 'Sampai 
   pushSentinel();
   loadStaffSession();
   updateSessionBanner();
+  if(window.LATIHAN){ window.sesiAsli = staffSession; document.getElementById('latihanBar').style.display = 'flex'; }
   syncPushSubscription(); // gak di-await, diam-diam (lihat blok PUSH NOTIFICATION ORDER BARU)
   loadSaldoMapFromCache();
 
@@ -6920,7 +6998,7 @@ $('bhSaveStok').onclick = async () => {
 // ---------- Foto struk (tahap 2b, 14 Okt 2026) ----------
 // Foto -> resize di HP -> antrean IndexedDB -> baca_struk (Worker + Gemini) -> Pending Review di server -> cek -> Approve / Reject.
 // Stok TIDAK berubah sebelum Approve. Antrean dicoba lagi saat sheet + Stok / Bahan dibuka atau tombol "Coba lagi".
-const IDB_NAME = 'shakies-struk', IDB_STORE = 'antrean';
+const IDB_NAME = window.LATIHAN ? 'shakies-struk-latihan' : 'shakies-struk', IDB_STORE = 'antrean';
 const idbOpen = () => new Promise((res, rej) => { const r = indexedDB.open(IDB_NAME, 1); r.onupgradeneeded = () => r.result.createObjectStore(IDB_STORE, {keyPath:'id', autoIncrement:true}); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const idbDo = (mode, fn) => idbOpen().then(db => new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, mode), rq = fn(tx.objectStore(IDB_STORE)); tx.oncomplete = () => { db.close(); res(rq && rq.result); }; tx.onerror = () => rej(tx.error); }));
 const qAll = () => idbDo('readonly', st => st.getAll()).then(x => x || []);
@@ -7452,6 +7530,106 @@ if(staffSession) load(true); // badge + cache segar saat app dibuka
 window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
 })();
 
+</script>
+<script>
+// How to Use: tur per topik, hanya jalan di Mode Latihan.
+(function(){
+  if(!window.LATIHAN) return;
+  const $=s=>document.querySelector(s);
+  const vis=s=>[...document.querySelectorAll(s)].find(x=>x.getClientRects().length);
+  const T=k=>'.tab-btn[data-tab="'+k+'"]';
+  const isi=(s,v)=>()=>{ const e=vis(s); if(e&&!e.value){ e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); } };
+  const HAM=['#btnMenuHam','Ketuk <b>☰</b> buat buka aksi menu.',1];
+  const PLUS='button[onclick^="changeQty"][onclick$=", 1)"]';
+  // langkah: [target, teks, 1 = Next ikut mengetuk target, aksi contoh]
+  // topik: [judul, pakai sesi (0 = tamu), tab awal, langkah, siapkan]
+  const contoh=()=>{ const m=menuItems[0];
+    window.ORDERS.length=0;
+    window.ORDERS.push({order_id:'contoh1',customer_name:'Bu Contoh',delivery_date:prepWindowDates()[0],items:[{name:m.nama,item_id:m.item_id,qty:2,price:m.harga}],total:2*m.harga,prepared:false,paid:false,created_at:new Date().toISOString(),device_label:'dika'});
+    allOrders=JSON.parse(JSON.stringify(window.ORDERS)); lastOrdersFetchAt=Date.now(); savePrepCache(allOrders); renderBesok(); };
+  const potong=()=>{ const o=allOrders[0]; if(!o||o.paid) return; const t=o.total; window.SALDO-=t;
+    [o,ORDERS[0]].forEach(x=>x&&Object.assign(x,{paid:true,saldo_used:t,saldo_sisa_after:SALDO}));
+    customerSaldoMap['bu contoh']={nama:'Bu Contoh',customer_id:'c1',saldo_sisa:SALDO}; savePrepCache(allOrders); switchTab('besok'); selectBesokDate(o.delivery_date); };
+  const struk=()=>{ if($('#receiptModal').classList.contains('hidden')&&allOrders[0]) openReceiptView(allOrders[0].order_id); };
+  const tulis=(q,v)=>{ const e=vis(q); if(e&&e.value!==v){ e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); } };
+  const TOPIK=[
+   ['Bikin pesanan',0,'order',[['#custName','Isi nama pemesan.',0,isi('#custName','Bu Contoh')],['#todayQuickBtn','Kirim hari ini? Pakai tombol ini. Selain itu pilih di kolom tanggal.'],['#orderMenuSearch','Cari menu di sini.'],[PLUS,'Ketuk <b>+</b> buat nambah jumlah.',1],['#btnToggleNote','Ada catatan? Buka di sini.',1],['#btnToggleShip','Ongkos kirim dibuka di sini.',1],['#btnDiscountToggle','Diskon dibuka di sini.',1],['#btnSubmitOrder','Simpan orderan.',1],['#receiptModal .btn-share','Ini struknya. <b>Share</b> atau Copy Teks ke customer.'],['#receiptModal button[onclick="kembaliLayar()"]','Tutup struk.',1]]],
+   ['Siapkan, lunasi, edit, hapus',1,'besok',[['#besokContent .order-card','Ini kartu pesanan yang harus disiapkan.'],['.check-toggle','Sudah disiapkan? Centang.',1],['.pay-toggle','Sudah dibayar? Ketuk <b>Belum Lunas</b>.',1],['#besokContent .items-list','Buka kartunya buat <b>edit</b>.',1],[PLUS,'Ubah jumlah, tanggal, atau isian lain.'],['#btnSubmitOrder','Simpan perubahan lewat tombol ini.'],['#btnDeleteOrder','Mau batalin pesanan? <b>Hapus Orderan</b> di sini.']],contoh],
+   ['Nomor & alamat di kartu Prep',1,'besok',[['.pc-ics','Mau kartu pesanan punya <b>nomor &amp; alamat</b> kayak gini? Begini caranya.'],[T('order'),'Mulai dari tab <b>Order</b>.',1],['button[onclick="openCustomerFromOrder()"]','Buka daftar customer.',1],['.lt-mid','Ketuk nama customer.',1],['#ltBtnHome','Ikon rumah: isi alamat. Tekan lama buat ubah.',1],['#ltContactInput','Tulis alamatnya.',0,isi('#ltContactInput','Jl. Contoh No. 1, Bekasi')],['#ltContactSave','Simpan.',1],['#ltBtnWa','Ikon WA: isi nomor telepon.',1],['#ltContactInput','Tulis nomornya.',0,isi('#ltContactInput','081234567890')],['#ltContactSave','Simpan.',1],['#saldoModal button[onclick^="tutupSemuaLayar"]','Tutup daftar customer.',1],[T('besok'),'Buka <b>Prep</b>.',1],['.pc-ics','Jadi deh. Ketuk ikon = salin. Tahan ikon WA = buka chat.']],()=>{ contoh(); [ORDERS[0],allOrders[0]].forEach(o=>{ o.kontak_wa='6281234567890'; o.kontak_alamat='Jl. Contoh No. 1, Bekasi'; }); savePrepCache(allOrders); renderBesokList(); }],
+   ['Top up saldo customer',1,'order',[['button[onclick="openCustomerFromOrder()"]','Customer bayar cash tapi lo <b>nggak punya kembalian</b>? Catat aja jadi saldo, nanti belanja berikutnya otomatis kepotong. Buka daftar customer.',1],['.lt-topup','Ketuk angka saldo di kanan nama.',1],['#saldoTopupAmount','Isi nominal titipannya. Angka minus buat koreksi.',0,isi('#saldoTopupAmount','200000')],['#saldoTopupBtn','<b>Top Up</b>.',1],['#saldoDetailView','Saldonya sudah tercatat.'],['#saldoModal button[onclick^="tutupSemuaLayar"]','Tutup.',1],['#custName','Besoknya dia belanja lagi. Isi namanya.',0,isi('#custName','Bu Contoh')],[PLUS,'Pilih pesanannya.',1],['#btnSubmitOrder','Simpan.',1],['#receiptModal .modal-sheet','Di struk kelihatan <b>saldo tersedia</b>.'],['#receiptModal button[onclick="kembaliLayar()"]','Tutup struk.',1],['#besokContent .saldo-hint','Saldo <b>otomatis terpotong</b>, kartunya jadi Lunas.',0,potong],['#receiptModal .modal-sheet','Di struk muncul <b>potongan saldo</b> dan sisanya.',0,struk]]],
+   ['Gabung customer dobel',1,'order',[['button[onclick="openCustomerFromOrder()"]','Buka daftar customer.',1],['.lt-mid','Buka customer yang namanya dobel.',1],['.lt-btn-merge','Ketuk <b>Merge</b>.',1],['#ltMergeModal .modal-sheet','Pilih nama tujuan, lalu konfirmasi. Cek dua kali sebelum gabung.']]],
+   ['Riwayat & pencarian',0,'order',[[T('riwayat'),'Buka <b>Riwayat</b>.',1],['#riwayatSearch','Cari nama customer di sini.'],['#riwayatDateFrom','Saring berdasarkan tanggal.']]],
+   ['Tambah, edit, hapus menu',1,'menu',[HAM,['button[onclick="openAddMenuModal()"]','<b>Tambah Menu</b>.',1],['#addMenuName','Isi kategori, nama, dan harga.'],['#btnSubmitAddMenu','Lalu <b>Simpan Item</b>.'],['#addMenuModal button[onclick="kembaliLayar()"]','Tutup dulu.',1],['#tab-menu [onclick^="openEditMenuModal"]','<b>Edit</b>: ketuk nama menunya.',1],['#btnSubmitAddMenu','Ubah isinya, lalu simpan.'],['#addMenuModal button[onclick="kembaliLayar()"]','Tutup.',1],HAM,['#btnToggleDeleteMode','Mode <b>Hapus</b>.',1],['#tab-menu .menu-item-manage .ghost-sm','Ketuk ini kalau mau menghapus item.'],['#btnMenuHam','Selesai: ketuk <b>✓</b>.',1]]],
+   ['Stok & tampil di tab Order',1,'menu',[HAM,['#btnToggleStokMode','<b>Stock / Available</b>.',1],['#tab-menu .stepper button:last-child','Tambah stok pakai <b>+</b>.',1],['#tab-menu button.avail-toggle','Centang hijau = menu <b>tampil di tab Order</b>. Ketuk buat sembunyikan atau tampilkan.'],['#stokModeFab,#btnMenuHam','Simpan dengan <b>✓</b>.',1],[T('order'),'Buka <b>Order</b>.',1],['#menuPickerArea .item-row','Menu yang dicentang muncul di sini, lengkap dengan angka Tersedia.']]],
+   ['Bagikan menu',1,'menu',[['#btnMenuShare','Ketuk ikon bagikan.',1],['#sclContinueBtn','Pilih item, lalu lanjut ke preview.',1],['#kPublish','<b>Publish</b> memperbarui menu di web. Customer pesan dari sana, lalu kirim teks pesanannya ke WA lo.']]],
+   ['Isi otomatis dari chat WA',1,'order',[['#waParseBtn','Customer pesan dari web? <b>Copy</b> chat WA-nya, lalu ketuk ini.',1],['#waParseBody','Teks WA yang lo copy kebaca otomatis dari clipboard.'],['#waParseApplyBtn','Cek hasilnya, lalu <b>Isi ke Form</b>.',1],['#btnSubmitOrder','Tinggal simpan.']]],
+   ['Resep',1,'menu',[['#tab-menu [onclick^="openEditMenuModal"]','Ketuk nama menu.',1],['#addMenuResepSlot button','Buka <b>Resep</b>. Menu yang belum punya resep tombolnya <b>+ Buat resep</b> (owner).',1],['#jp','<b>Jangkar</b> = bahan utama patokan. Naikkan: semua takaran bahan dan adonan ikut naik, begitu juga upah, listrik, dan gas.',1],['#btnRsEdit','Sekarang cara isinya. Ketuk <b>Edit</b>.',1],['#editR .ancbox','Isi takaran bahan jangkar (gram), lalu batas <b>Min</b>, <b>Maks</b>, dan <b>Langkah</b> buat tombol +/−.'],['#addB','<b>+ Tambah bahan</b> buat tiap bahan lain: pilih nama, isi gramnya. Geser urutan pakai ⠿.',1],['#editR [data-nb]','Bahannya belum terdaftar? Pilih <b>＋ Bahan baru</b> di daftar nama, lalu ketik di sini. Ikut terdaftar saat resep disimpan, tapi <b>harganya masih kosong</b>.',0,()=>tulis('#editR [data-nb]','Ragi (contoh)')],['#editR [data-addsep]','Ketuk <b>+ Pembatas</b> (maksimal 3).',1],['#editR .sepE','Pembatas biasanya buat misahin <b>bahan basah dan kering</b>, atau bahan yang <b>disiapkan duluan</b> kayak levain atau pâte fermentée. Geser pakai ⠿.'],['#editR [data-sec="proof"][data-i="0"][data-k="n"]','Proofing bisa beberapa. Pertama: <b>abis mixing</b>.',0,()=>{ tulis('#editR [data-sec="proof"][data-i="0"][data-k="n"]','Proofing abis mixing'); tulis('#editR [data-sec="proof"][data-i="0"][data-k="mnt"]','30'); }],['#editR [data-add="proof"]','Tambah baris proofing lagi.',1],['#editR [data-sec="proof"][data-i="1"][data-k="n"]','Kedua: <b>abis buletin</b>, kalau ada.',0,()=>{ tulis('#editR [data-sec="proof"][data-i="1"][data-k="n"]','Proofing abis buletin'); tulis('#editR [data-sec="proof"][data-i="1"][data-k="mnt"]','15'); }],['#editR [data-add="proof"]','Tambah baris proofing lagi.',1],['#editR [data-sec="proof"][data-i="2"][data-k="n"]','Terakhir: <b>final proofing</b> sebelum masuk oven.',0,()=>{ tulis('#editR [data-sec="proof"][data-i="2"][data-k="n"]','Final proofing'); tulis('#editR [data-sec="proof"][data-i="2"][data-k="mnt"]','60'); }],['#editR [data-sec="oven"][data-i="0"][data-k="mnt"]','Isi suhu atas, bawah, dan menit oven. Total menit oven menentukan biaya <b>gas</b>.'],['#editR [data-r="kerja"]','<b>Waktu pengerjaan</b> menentukan biaya <b>upah</b> dan <b>listrik AC</b>. Otomatis = total proofing; ubah kalau beda, biasanya ditambah 30–45 menit.'],['#editR [data-sec="hasil"][data-i="0"][data-k="g"]','Gramasi per pcs. Jumlah hasil dihitung otomatis.'],['#editR .hpp','HPP per pcs = bahan + waktu &amp; energi + packaging. Kalau ada tanda <b>⚠ belum ada harga</b>, isi dulu di Bahan. <b>Pastikan semua bahan di semua resep sudah ada harganya</b>, kalau nggak HPP kekecilan.'],['#noteE','Langkah proofing yang detail bisa ditulis di <b>Catatan</b>.',0,()=>tulis('#noteE','Proofing 1: tutup rapat, sampai mengembang. Buletin, istirahat. Final: sampai jiggly, baru oven.')],['#btnRsSave','Kalau sudah benar, <b>Simpan resep</b>.']]],
+   ['Selesai Produksi',1,'menu',[['#tab-menu [onclick^="openEditMenuModal"]','Ketuk nama menu.',1],['#addMenuResepSlot button','Buka <b>Resep</b>.',1],['#btnProduksi','Sudah beres produksi? Ketuk <b>Selesai Produksi</b>.',1],['#confBody','Cek bahan yang berkurang dan stok yang bertambah.'],['#btnSimpan','Kalau sudah benar, <b>Simpan produksi</b>.']]],
+   ['Bahan',1,'menu',[HAM,['#btnBahan','<b>Bahan</b> dipakai buat ngedit <b>harga beli</b>. Ubah di sini, HPP semua resep yang pakai bahan itu ikut berubah.',1],['.brow[data-edit]','Ketuk bahan yang harganya naik/turun atau masih kosong.',1],['#bhHarga','Isi harga beli terbaru.'],['#bhBerat','Isi berat kemasannya (kg/gr). Harga per kg dihitung otomatis.'],['#bhSaveItem','<b>Simpan</b> kalau sudah benar.'],['#bhItemX','Tutup.',1],['[data-tarif="upah"]','Upah, listrik, dan gas di <b>Biaya dasar</b> juga masuk HPP. Ketuk barisnya buat ubah.'],['#bhBurger','Ketuk <b>☰</b>.',1],['#bhGoNew','<b>+ Bahan</b>: daftarin bahan baru sekalian harganya.'],['#bhGoPack','<b>+ Packaging</b>: harga kemasan juga masuk HPP.'],['#bhGoStok','Catat stok bahan.']]],
+   ['Hampers',1,'menu',[HAM,['#btnHampers','Buka <b>Hampers</b>.',1],['#hpSeg [data-t="paket"]','Buka tab <b>Paket</b> dulu.',1],['#hpBody [data-act="newperiode"]','Owner: bikin periode PO baru.'],['#hpBody [data-act="newpaket"]','Isi periode dengan paket.'],['#hpSeg [data-t="pesanan"]','Kembali ke <b>Pesanan</b>.',1],['#hpBody [data-act="neworder"]','Catat pesanan hampers.',1],['#hpOrdSave','Isi data pemesan dan paket, lalu simpan di sini.']]],
+   ['Akun & notifikasi',1,'order',[['#deviceChip','Ketuk nama kamu.',1],['#pushSwitch','Nyalakan notifikasi di sini.'],['#btnAuthEmail','Owner: tambah email staf di sini.']]]
+  ];
+  const css=document.createElement('style');
+  css.textContent='#orderSearchField.is-stuck #waParseBtn{display:flex!important}#turLubang{position:fixed;z-index:99998;border:3px solid #B9852D;border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.55);pointer-events:none}#turPanah{position:fixed;z-index:99999;font-size:34px;line-height:34px;color:#FFC24B;pointer-events:none;animation:naik .7s infinite alternate}@keyframes naik{to{margin-top:8px}}#turKotak{position:fixed;z-index:99999;left:16px;right:16px;max-width:360px;margin:auto;background:#fff;border-radius:14px;padding:12px 14px;font-size:14px;color:#1F4172}#turKotak button{border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;background:#eee}';
+  document.head.appendChild(css);
+  let n=0,i=-1,L=[],el,kotak,lubang,panah,jam,asli,sibuk=false;
+  const tidur=ms=>new Promise(r=>setTimeout(r,ms));
+  function stop(){ clearInterval(jam); lubang&&lubang.remove(); kotak&&kotak.remove(); panah&&panah.remove(); i=-1; window.turAkun=false; }
+  function bersih(){ for(let g=0; layarStack.length && g<8; g++) layarStack.pop()(); layarStack.length=0; document.querySelectorAll('.modal-overlay').forEach(x=>x.classList.add('hidden')); document.getElementById('shareMenuOverlay').classList.remove('open'); if(stokMode) toggleStokMode(); if(deleteMode) toggleDeleteMode(); closeMenuHamPop(); }
+  function selesai(){ stop(); bersih(); resetOrderForm(); window.scrollTo(0,0); bukaPanduan(); }
+  function maju(){ if(++i>=L.length) return selesai();
+    el=null; if(L[i][3]) L[i][3]();
+    kotak.innerHTML='<div style="display:flex;justify-content:space-between"><small>'+(i+1)+'/'+L.length+'</small><button data-a="x" aria-label="Keluar tur" style="padding:0 8px;background:none">×</button></div><div style="margin:4px 0 10px">'+L[i][1]+'</div><div style="display:flex;justify-content:space-between"><button data-a="back">« Back</button><button data-a="next" style="background:#2F5D50;color:#fff">Next »</button></div>';
+    taruh();
+  }
+  function taruh(){
+    if(i<0||!L[i]) return;
+    const t=vis(L[i][0]);
+    lubang.style.opacity=panah.style.opacity=t?1:0;
+    if(!t){ window.scrollTo(0,0); kotak.style.top=innerHeight-kotak.offsetHeight-90+'px'; return; }
+    if(t!==el){ el=t; if(L[i][3]) L[i][3](); if(!t.closest('nav,.tab-btn')) t.scrollIntoView({block:'center'}); }
+    const r=t.getBoundingClientRect(), top=Math.max(r.top-4,4), bawah=Math.min(r.bottom+4,innerHeight-4);
+    Object.assign(lubang.style,{left:r.left-4+'px',top:top+'px',width:r.width+8+'px',height:bawah-top+'px'});
+    const h=kotak.offsetHeight, diBawah=innerHeight-bawah>h+54, diAtas=!diBawah&&top>h+54;
+    panah.textContent=diAtas?'▼':'▲';
+    panah.style.left=Math.min(Math.max(r.left+r.width/2-17,4),innerWidth-38)+'px';
+    panah.style.top=(diAtas?top-44:Math.min(bawah+2,innerHeight-44))+'px';
+    kotak.style.top=Math.max(8,Math.min(diBawah?bawah+44:diAtas?top-h-46:8,innerHeight-h-8))+'px';
+  }
+  function lanjut(){ const t=vis(L[i][0]); if(L[i][2]&&t){ el=t; if(t.dataset.h){ ['pointerdown','pointerup'].forEach(n=>t.dispatchEvent(new PointerEvent(n,{bubbles:true,cancelable:true}))); } t.click(); } else maju(); }
+  async function mundur(){
+    const j=i-1; if(j<0) return selesai();
+    sibuk=true; await window.mulaiTur(n); 
+    while(i<j){ const k=i; await tidur(450); lanjut(); await tidur(450); if(i===k) maju(); }
+    sibuk=false;
+  }
+  document.addEventListener('click',e=>{
+    if(i<0) return;
+    if(kotak.contains(e.target)){ e.stopPropagation(); const a=e.target.dataset.a; if(sibuk) return; if(a==='x') selesai(); if(a==='next') lanjut(); if(a==='back') mundur(); return; }
+    if(!(el&&el.contains(e.target))){ e.stopPropagation(); e.preventDefault(); }
+    else if(L[i][2]){ const k=i; setTimeout(()=>{ if(i===k) maju(); },350); }
+  },true);
+  window.mulaiTur=async function(x){
+    if(!menuItems.length){ showToast('Menu belum kebaca, tunggu sebentar.'); return; }
+    stop(); n=x; const [ , sesi, tab, langkah, siap]=TOPIK[n];
+    bersih(); await tidur(100);
+    asli=asli||window.sesiAsli; staffSession=sesi?asli:null; window.turAkun=n===TOPIK.length-1;
+    window.ORDERS.length=0; window.SALDO=0; customerSaldoMap={}; saldoFetchCooldownUntil=0; window.KONTAK={no_wa:'',alamat:''}; riwayatDefaultSnapshot=[]; lastOrdersFetchAt=0; allOrders=[]; localStorage.removeItem(PREP_CACHE_KEY); resetOrderForm(); selectedBesokDate=prepWindowDates()[0]; if(siap) siap(); switchTab(tab); window.scrollTo(0,0); L=langkah;
+    lubang=Object.assign(document.createElement('div'),{id:'turLubang'});
+    kotak=Object.assign(document.createElement('div'),{id:'turKotak'});
+    panah=Object.assign(document.createElement('div'),{id:'turPanah'});
+    document.body.append(lubang,kotak,panah); maju(); jam=setInterval(taruh,150);
+  };
+  window.stopTur=stop;
+  const sheet=$('#panduanModal .modal-sheet');
+  sheet.querySelectorAll(':scope > div:not(:first-child), :scope > p').forEach(x=>x.remove());
+  let no=0;
+  [['Order',['Bikin pesanan','Top up saldo customer','Gabung customer dobel']],['Menu',['Tambah, edit, hapus menu','Stok & tampil di tab Order','Bagikan menu','Isi otomatis dari chat WA','Resep','Selesai Produksi','Bahan','Hampers']],['Prep',['Siapkan, lunasi, edit, hapus','Nomor & alamat di kartu Prep']],['History',['Riwayat & pencarian']],['Akun',['Akun & notifikasi']]].forEach(([g,judul])=>{
+    sheet.insertAdjacentHTML('beforeend','<div style="margin-top:16px;font:700 12px sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--chili)">'+g+'</div>');
+    judul.forEach(j=>{ const k=TOPIK.findIndex(t=>t[0]===j); sheet.insertAdjacentHTML('beforeend','<div style="border-top:1px solid var(--border);padding:11px 0;display:flex;justify-content:space-between;align-items:center"><b>'+(++no)+'. '+j+'</b><button class="field-toggle-pill" onclick="mulaiTur('+k+')">Coba</button></div>'); });
+  });
+  bukaPanduan();
+})();
 </script>
 </body>
 </html>
