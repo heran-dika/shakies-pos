@@ -5927,6 +5927,8 @@ function pushSentinel(){
 // history.back()/go(-n) sifatnya relatif, jadi cadangan di bawah gak mengganggu hitungan layarStack.
 const BACK_SPARE = 8;
 function historyDepth(){ return (history.state && history.state.d) || 0; }
+// Push di dalam popstate = push tanpa sentuhan; Chrome lalu menandai SEMUA entri app "boleh dilewati" dan back berikutnya langsung keluar.
+function jagaDasar(){ if(!historyDepth()) pushSentinel(); }
 // Sebelum layar pernah disentuh, Chrome bisa melewati entri history buatan -> pakai CloseWatcher (Android Chrome; iOS gak punya, dilewati).
 let backWatcher = null, sudahDisentuh = false;
 function toggleExitWarning(){ exitWarningShown ? hideExitWarning() : showExitWarning(); }
@@ -6011,9 +6013,11 @@ function confirmExitApp(){
   // reliable, jadi best-effort: abisin sisa history yg kita tau (base sentinel + layarStack),
   // biar OS/Chrome yg ambil alih (minimize/close) begitu stack abis. Kalo browser tab biasa
   // (bukan standalone), ini bakal balik ke halaman sebelum app — itu emang expected.
-  pendingSkipPops = true;
+  // Web/PWA gak bisa menutup dirinya sendiri: habiskan cadangan, lalu satu back lagi yang keluar.
+  hideExitWarning();
   const d = historyDepth();
-  history.go(history.length > d + 1 ? -(d + 1) : -d); // go() di luar jangkauan = diam saja, jadi hitung pas
+  if(d){ pendingSkipPops = true; setTimeout(()=>{ pendingSkipPops = false; }, 800); history.go(-d); }
+  showToast('Tekan back sekali lagi untuk keluar');
 }
 window.addEventListener('popstate', function(){
   if(pendingSkipPops){ pendingSkipPops = false; return; } // udah dihandle sinkron di tempat lain
@@ -6023,11 +6027,11 @@ window.addEventListener('popstate', function(){
   const activeTabEl = document.querySelector('.tab.active');
   if(editingOrderId && activeTabEl && activeTabEl.id === 'tab-order'){
     cancelEdit();
-    pushSentinel(); // sama kayak jalur exit-warning di bawah: entry yang barusan kepake back diganti baru
+    jagaDasar(); // sama kayak jalur exit-warning di bawah: entry yang barusan kepake back diganti baru
     return;
   }
   toggleExitWarning(); // back = muncul, back lagi = hilang, terus berulang
-  pushSentinel(); // v3 sempet nunda ini pake setTimeout — DIBALIKIN ke sinkron, lihat komentar
+  jagaDasar(); // v3 sempet nunda ini pake setTimeout — DIBALIKIN ke sinkron, lihat komentar
   // panjang di atas fungsi ini soal kenapa nunda malah lebih parah (History Manipulation
   // Intervention butuh entry baru dibikin SINKRON dalem gesture user, bukan di task terpisah).
 });
@@ -6125,7 +6129,7 @@ bindDateDisplay('riwayatDateTo', 'riwayatDateToDisplay', { placeholder: 'Sampai 
   // Sentinel awal buat back-button Android — TANPA ini, back pertama kali (sebelum modal
   // apapun kebuka) langsung keluar app dari nol (gak ada popstate yang sempet ke-trigger).
   // Lihat blok "BACK BUTTON ANDROID" di atas buat mekanisme lengkapnya.
-  pushSentinel();
+  if(!window.CloseWatcher) pushSentinel(); // Android Chrome: sebelum disentuh sudah dijaga CloseWatcher
   watchBack();
   loadStaffSession();
   updateSessionBanner();
