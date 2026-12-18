@@ -1,14 +1,15 @@
-// ==== hampers.js — PO Hampers di dalam POS (v2, 5 Nov 2026) ====
+// ==== hampers.js — PO Hampers di dalam POS (v4, 18 Des 2026: centang, status bayar, ikut hitungan stok) ====
 // Modul TAMBAHAN yang di-import worker.js. Tabel: hampers_order (lama), hampers_periode + hampers_paket (baru).
-// WAJIB jalankan migrasi-5nov-hampers-periode.sql di D1 SEBELUM deploy. Tidak menyentuh order_pos/archive/stok/saldo.
+// WAJIB jalankan migrasi-5nov-hampers-periode.sql, migrasi-18des-hampers-prepared.sql, migrasi-18des-hampers-stok-bayar.sql di D1 SEBELUM deploy.
+// Tidak menyentuh order_pos/archive/stok/saldo.
 // requireRole di-inject dari worker.js lewat deps (worker.js tidak punya named export -> hindari import melingkar).
 //
-// Akses: lihat + input + edit + hapus pesanan = semua role yang sudah login.
+// Akses: lihat + input + edit + hapus + centang pesanan = semua role yang sudah login.
 //        buat/ubah/tutup periode dan paket = owner saja.
 // Pesanan menyimpan SNAPSHOT tiap baris paket (label, harga, isi) — mengubah/menghapus paket tidak mengubah pesanan lama.
 export const HAMPERS_GET_ACTIONS = ['get_hampers', 'get_hampers_orders'];
 export const HAMPERS_POST_ACTIONS = [
-  'add_hampers_order', 'update_hampers_order', 'delete_hampers_order',
+  'add_hampers_order', 'update_hampers_order', 'delete_hampers_order', 'set_hampers_prepared', 'set_hampers_paid',
   'save_hampers_periode', 'set_hampers_periode_closed', 'save_hampers_paket', 'delete_hampers_paket',
 ];
 
@@ -67,7 +68,7 @@ async function buildLines(env, raw, existingByPaket) {
       .bind(paketId).first();
     if (!p || p.deleted_at) throw new Error('Paket nggak ketemu (mungkin baru dihapus owner) — buka ulang layar Hampers.');
     if (p.closed_at) throw new Error('Periode paket "' + p.nama + '" sudah ditutup.');
-    const isi = parse(p.isi_json, []).map((x) => [x.nama, Number(x.qty) || 1]);
+    const isi = parse(p.isi_json, []).map((x) => [x.nama, Number(x.qty) || 1, x.item_id || null]); // item_id ikut disimpan supaya stok bisa dicocokkan tanpa tebak nama
     out.push({ paket_id: p.id, periode_id: p.periode_id, label: p.nama, harga: Number(p.harga) || 0, qty, isi });
   }
   // gabung baris dengan paket_id sama (klien kadang mengirim dobel)
@@ -81,18 +82,23 @@ async function buildLines(env, raw, existingByPaket) {
 
 const sumTotal = (lines) => lines.reduce((s, l) => s + l.harga * l.qty, 0);
 
+// Tanda tangan isi pesanan (paket + jumlah) — dipakai untuk menentukan apakah edit mengubah isi (centang direset).
+const sigLines = (lines) => (lines || []).map((l) => (l.paket_id || l.label) + 'x' + l.qty).sort().join('|');
+
 function rowToOrder(r) {
   const lines = parse(r.lines_json, []);
   return {
     id: r.id, nama: r.nama, tgl: r.tgl, note: r.note || '',
     lines: lines.map((l) => Object.assign({}, l, { periode_id: l.periode_id || LEGACY_PERIODE })),
     total: Number(r.total) || 0, created_at: r.created_at, created_by: r.created_by || '',
+    done: Number(r.prepared) === 1,
+    paid: Number(r.paid) === 1,
   };
 }
 
 async function getOrders(env) {
   const { results } = await env.myposdb
-    .prepare('SELECT id, nama, tgl, note, lines_json, total, created_at, created_by FROM hampers_order ORDER BY tgl ASC, created_at ASC')
+    .prepare('SELECT id, nama, tgl, note, lines_json, total, created_at, created_by, prepared, paid FROM hampers_order ORDER BY tgl ASC, created_at ASC')
     .all();
   return results.map(rowToOrder);
 }
@@ -142,21 +148,45 @@ async function addOrder(env, session, p) {
 async function updateOrder(env, p) {
   const id = str(p && p.id, 80);
   if (!id) throw new Error('id kosong.');
-  const cur = await env.myposdb.prepare('SELECT id, lines_json FROM hampers_order WHERE id = ?').bind(id).first();
+  const cur = await env.myposdb.prepare('SELECT id, tgl, lines_json, prepared FROM hampers_order WHERE id = ?').bind(id).first();
   if (!cur) throw new Error('Pesanan hampers nggak ketemu (mungkin sudah dihapus device lain) — refresh dulu.');
   const tgl = str(p.tgl, 10);
   if (!isDate(tgl)) throw new Error('Tanggal kirim nggak valid.');
   const nama = str(p.nama, 80) || 'Tanpa nama';
   const note = str(p.note, 500);
+  const oldLines = parse(cur.lines_json, []);
   const existing = new Map();
-  for (const l of parse(cur.lines_json, [])) if (l && l.paket_id) existing.set(l.paket_id, l);
+  for (const l of oldLines) if (l && l.paket_id) existing.set(l.paket_id, l);
   const lines = await buildLines(env, p.lines, existing);
   const total = sumTotal(lines);
+  // Centang "sudah dikerjakan" direset kalau tanggal kirim atau isi pesanan berubah (nama/catatan saja: centang tetap).
+  const berubah = tgl !== cur.tgl || sigLines(lines) !== sigLines(oldLines);
+  const prepared = berubah ? 0 : (Number(cur.prepared) === 1 ? 1 : 0);
   await env.myposdb
-    .prepare('UPDATE hampers_order SET nama = ?, tgl = ?, note = ?, lines_json = ?, total = ? WHERE id = ?')
-    .bind(nama, tgl, note, JSON.stringify(lines), total, id)
+    .prepare('UPDATE hampers_order SET nama = ?, tgl = ?, note = ?, lines_json = ?, total = ?, prepared = ? WHERE id = ?')
+    .bind(nama, tgl, note, JSON.stringify(lines), total, prepared, id)
     .run();
-  return { id, total };
+  return { id, total, done: prepared === 1 };
+}
+
+// Centang "sudah dikerjakan" — boleh semua role yang login (sama seperti centang Prep biasa). Idempoten.
+async function setPrepared(env, p) {
+  const id = str(p && p.id, 80);
+  if (!id) throw new Error('id kosong.');
+  if (typeof (p && p.done) !== 'boolean') throw new Error('done harus true/false.');
+  const r = await env.myposdb.prepare('UPDATE hampers_order SET prepared = ? WHERE id = ?').bind(p.done ? 1 : 0, id).run();
+  if (!r.meta || !r.meta.changes) throw new Error('Pesanan hampers nggak ketemu (mungkin sudah dihapus device lain) — refresh dulu.');
+  return { id, done: p.done };
+}
+
+// Status bayar — boleh semua role yang login (sama seperti tombol Lunas orderan biasa). Idempoten.
+async function setPaid(env, p) {
+  const id = str(p && p.id, 80);
+  if (!id) throw new Error('id kosong.');
+  if (typeof (p && p.paid) !== 'boolean') throw new Error('paid harus true/false.');
+  const r = await env.myposdb.prepare('UPDATE hampers_order SET paid = ? WHERE id = ?').bind(p.paid ? 1 : 0, id).run();
+  if (!r.meta || !r.meta.changes) throw new Error('Pesanan hampers nggak ketemu (mungkin sudah dihapus device lain) — refresh dulu.');
+  return { id, paid: p.paid };
 }
 
 async function deleteOrder(env, p) {
@@ -236,6 +266,8 @@ export async function handleHampers(env, session, action, params, deps) {
     case 'add_hampers_order': return addOrder(env, session, params || {});
     case 'update_hampers_order': return updateOrder(env, params || {});
     case 'delete_hampers_order': return deleteOrder(env, params || {});
+    case 'set_hampers_prepared': return setPrepared(env, params || {});
+    case 'set_hampers_paid': return setPaid(env, params || {});
     default: break;
   }
   // Sisanya khusus owner. Error biasa, bukan not_registered (supaya tidak auto-logout).
@@ -247,6 +279,47 @@ export async function handleHampers(env, session, action, params, deps) {
     case 'delete_hampers_paket': return deletePaket(env, params || {});
     default: throw new Error('Unknown action: ' + action);
   }
+}
+
+// ---- Potong stok Real untuk hampers (dipanggil runDailyJobs di worker.js, malam hari) ----
+// Aturan SAMA dengan processExpiredPrepDeductions untuk order_pos: pesanan yang tanggal kirimnya sudah lewat (tgl < hari ini WIB)
+// dipotong SEKALI dari stok_real lewat stock key (mother_stock || item_id), item unlimited dilewati, item yang tidak ketemu di menu
+// dilewati. item_id dipakai dulu, fallback nama (pesanan lama belum menyimpan item_id). Ditandai real_deducted=1 biar tidak dobel.
+export async function hampersStockDeductions(env, todayISO) {
+  const { results: orders } = await env.myposdb
+    .prepare('SELECT id, lines_json FROM hampers_order WHERE tgl < ? AND real_deducted = 0')
+    .bind(todayISO).all();
+  if (!orders || !orders.length) return { processed_orders: 0, deductions: {} };
+  const { results: menuRows } = await env.myposdb.prepare('SELECT item_id, nama, mother_stock, unlimited_stock FROM menu').all();
+  const byId = {}, byName = {};
+  for (const m of menuRows) {
+    byId[m.item_id] = m;
+    const n = String(m.nama || '').trim();
+    if (n) byName[n] = m;
+  }
+  const deductions = {};
+  for (const o of orders) {
+    for (const l of parse(o.lines_json, [])) {
+      const q = Number(l && l.qty) || 0;
+      if (q <= 0) continue;
+      for (const x of Array.isArray(l.isi) ? l.isi : []) {
+        const arr = Array.isArray(x);
+        const nama = arr ? x[0] : x && x.nama, iq = Number(arr ? x[1] : x && x.qty) || 0, iid = arr ? x[2] : x && x.item_id;
+        const info = (iid && byId[iid]) || byName[String(nama || '').trim()];
+        if (!info || info.unlimited_stock === 1) continue;
+        const key = info.mother_stock || info.item_id;
+        if (!key) continue;
+        deductions[key] = (deductions[key] || 0) + iq * q;
+      }
+    }
+  }
+  const stmts = [];
+  for (const [itemId, qty] of Object.entries(deductions)) {
+    stmts.push(env.myposdb.prepare('UPDATE menu SET stok_real = MAX(0, stok_real - ?) WHERE item_id = ?').bind(qty, itemId));
+  }
+  for (const o of orders) stmts.push(env.myposdb.prepare('UPDATE hampers_order SET real_deducted = 1 WHERE id = ? AND real_deducted = 0').bind(o.id));
+  await env.myposdb.batch(stmts);
+  return { processed_orders: orders.length, deductions };
 }
 
 // ---- Pengingat push hampers: H-3, H-2, H-1, hari-H (dijalankan cron 04.00 WIB) ----

@@ -14,7 +14,7 @@ if(window.LATIHAN) (function(){
     // jangan sentuh langganan push HP yang asli
     if(window.PushManager){ PushManager.prototype.getSubscription=function(){return Promise.resolve(null)}; PushManager.prototype.subscribe=function(){return Promise.reject(new Error('Mode Latihan'))}; }
     var asliFetch=window.fetch.bind(window), MENU=null, KONTAK={no_wa:'',alamat:''};
-    window.ORDERS=[]; window.SALDO=0; window.KONTAK=KONTAK;
+    window.ORDERS=[]; window.HORDERS=[]; window.SALDO=0; window.KONTAK=KONTAK;
     if(navigator.clipboard) Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:function(){return Promise.resolve('2 x '+(MENU?MENU[0].nama:'Donat'))},writeText:function(){return Promise.resolve()}}});
     var jawab=function(d){return new Response(JSON.stringify({status:'ok',data:d}))};
     async function ambilMenu(u){ // satu-satunya request ke server asli: baca daftar menu (publik). Stok diganti angka contoh.
@@ -37,6 +37,8 @@ if(window.LATIHAN) (function(){
       var tarif={upah_bulan:3000000,upah_pembagi:173,listrik_per_kwh:1500,daya_ac_watt:400,lpg_per_tabung:200000,lpg_kg_per_tabung:12,gas_kg_per_jam:0.2};
       if(a==='update_customer_contact'){ ['no_wa','alamat'].forEach(function(k){ if(k in q){ KONTAK[k]=q[k]; ORDERS.forEach(function(x){x[k==='no_wa'?'kontak_wa':'kontak_alamat']=q[k]}); } }); return jawab(KONTAK); }
       if(a==='add_order'){ var nid='latihan_'+Date.now(); ORDERS.unshift(Object.assign({},q,{order_id:nid,prepared:false,paid:false,created_at:new Date().toISOString()})); return jawab({order_id:nid}); }
+      if(a==='set_hampers_paid'){ HORDERS.forEach(function(x){ if(x.id===q.id) x.paid=!!q.paid; }); return jawab({id:q.id,paid:!!q.paid}); }
+      if(a==='set_hampers_prepared'){ HORDERS.forEach(function(x){ if(x.id===q.id) x.done=!!q.done; }); return jawab({id:q.id,done:!!q.done}); }
       if(a==='topup_saldo'){ SALDO+=Number(q.amount)||0; return jawab({customer_id:'c1'}); }
       var F={
         get_orders:JSON.parse(JSON.stringify(ORDERS)),
@@ -50,7 +52,7 @@ if(window.LATIHAN) (function(){
         get_bahan:[['Terigu',14000],['Gula',18000],['Air',1000],['Levain',12000]].map(function(x,i){return {id:i+1,nama:x[0]+' (contoh)',harga_per_kg:x[1],kategori:'bahan',opname_at:'2026-12-16',stok_dg:50000}}),
         get_tarif:tarif,
         get_resep:{item_id:id,resep_id:1,versi:1,tarif:tarif,bahan:[{bahan_id:1,qty_dg:5000},{bahan_id:2,qty_dg:500},{bahan_id:3,qty_dg:3000},{bahan_id:4,qty_dg:1000}],jangkar:{bahan_id:1,min_dg:2500,max_dg:20000,step_dg:500},proofing:[{n:'Proofing',mnt:60}],oven:[{atas:180,bawah:180,mnt:20}],packaging:[],catatan:'Resep contoh',kerja_mnt:null,pemisah:[],hasil:[{item_id:id,gramasi_dg:1000,jumlah_bawaan:5}]},
-        get_hampers:{periode:[{id:'p1',nama:'Natal (contoh)',buka:'2026-12-01',tutup:'2026-12-23',closed:false,pakets:[{id:'k1',periode_id:'p1',nama:'Paket A',harga:150000,isi:[{item_id:id,nama:MENU?MENU[0].nama:'',qty:2}]}]}],orders:[]}
+        get_hampers:{periode:[{id:'p1',nama:'Natal (contoh)',buka:'2026-12-01',tutup:'2026-12-23',closed:false,pakets:[{id:'k1',periode_id:'p1',nama:'Paket A',harga:150000,isi:[{item_id:id,nama:MENU?MENU[0].nama:'',qty:2}]}]}],orders:JSON.parse(JSON.stringify(window.HORDERS))}
       };
       return jawab(a in F?F[a]:[]);
     };
@@ -752,6 +754,23 @@ if(window.LATIHAN) (function(){
 .hp-opt.sel{border-color:var(--jade);background:var(--jade-tint)}
 .hp-sum{display:flex;justify-content:space-between;align-items:center;background:var(--jade-tint);border-radius:var(--radius-sm);padding:11px 13px;margin:12px 0 10px;font-weight:700}
 .hp-sum span:last-child{font-family:'IBM Plex Mono',monospace}
+</style>
+<style>
+/* 18 Des 2026: hampers di tab Prep + centang */
+.hp-card.prepared{opacity:.55}
+.hp-top .check-toggle{margin-left:10px;align-self:flex-start}
+.hp-card .hp-ln[data-act="isi"]{display:block;background:#fbf1f3;border:1px dashed var(--pink-deep);border-radius:10px;padding:7px 10px;margin-top:5px;color:var(--ink);cursor:pointer}
+.hp-card .hp-ln small{float:right;color:var(--ink-soft);font-size:11px;margin-top:2px}
+.hp-prep.ok{font-size:13px;color:var(--ink-soft)}
+.hp-prepbox{border:1.5px solid var(--pink-deep);border-radius:16px;padding:10px 12px 2px;margin-bottom:16px;background:var(--surface)}
+.hp-pb-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.hp-pb-h b{font-family:'Fraunces',serif;font-size:15.5px;color:var(--pink-deep)}
+.hp-pb-h span{font-size:12px;font-weight:700;background:var(--chili-tint);color:var(--chili);border-radius:14px;padding:3px 10px}
+.day-chip .dcount.hp{color:var(--pink-deep)}
+.day-chip.active .dcount.hp{color:#fff}
+.hp-rw-ln{margin:2px 0 6px}
+.hp-isi-sm{font-size:12.5px;color:var(--ink-soft);margin-top:1px}
+.hnote{font-size:12.5px;font-style:italic;color:var(--ink-soft);margin:6px 0 0}
 </style>
 </head>
 <body>
@@ -1777,7 +1796,7 @@ function updateTodayQuickBtnLabel(){
   const target = (dateInput && dateInput.value === todayISOVal) ? tomorrowISO() : todayISOVal;
   btn.textContent = target.slice(-2); // yyyy-mm-dd -> ambil dd, udah otomatis 2 digit
 }
-function showToast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>t.classList.remove('show'),4500); }
+function showToast(msg, ms){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>t.classList.remove('show'),ms||4500); }
 function escapeHtml(str){ const d=document.createElement('div'); d.textContent = str==null?'':String(str); return d.innerHTML; }
 
 // ==== CACHE (localStorage) ====
@@ -3422,15 +3441,19 @@ function stockKeyOfMenuItem(m){
 }
 // Demand mentah per ITEM ID sendiri, TANPA digabung ke mother/child — dipake buat nampilin
 // angka Prep per-varian di tab Menu (tiap varian nunjukin pesenan dirinya sendiri doang).
+// 18 Des 2026: item pesanan di jendela tanggal + isi hampers (hampers dihitung stok kayak orderan biasa).
+function demandItems(dates){
+  const out = [];
+  allOrders.filter(o=>dates.includes(o.delivery_date)).forEach(o=>(o.items||[]).forEach(it=>out.push(it)));
+  return out.concat(window.hampersStockItems ? window.hampersStockItems(dates) : []);
+}
 function computeDemandByItemId(dates){
   const menuById = buildMenuById();
   const raw = {};
-  allOrders.filter(o=>dates.includes(o.delivery_date)).forEach(o=>{
-    (o.items||[]).forEach(it=>{
-      const m = resolveMenuItemForOrderItem(it, menuById);
-      const key = m ? m.item_id : ('unmatched:' + String(it.name||'').trim());
-      raw[key] = (raw[key]||0) + it.qty;
-    });
+  demandItems(dates).forEach(it=>{
+    const m = resolveMenuItemForOrderItem(it, menuById);
+    const key = m ? m.item_id : ('unmatched:' + String(it.name||'').trim());
+    raw[key] = (raw[key]||0) + it.qty;
   });
   return raw;
 }
@@ -3439,13 +3462,11 @@ function computeDemandByItemId(dates){
 function computeDemandByStockKey(dates){
   const menuById = buildMenuById();
   const grouped = {};
-  allOrders.filter(o=>dates.includes(o.delivery_date)).forEach(o=>{
-    (o.items||[]).forEach(it=>{
-      const m = resolveMenuItemForOrderItem(it, menuById);
-      if(!m) return; // item udah dihapus dari menu & nggak ketemu lagi by nama — nggak bisa ditentukan stock key-nya
-      const key = stockKeyOfMenuItem(m);
-      grouped[key] = (grouped[key]||0) + it.qty;
-    });
+  demandItems(dates).forEach(it=>{
+    const m = resolveMenuItemForOrderItem(it, menuById);
+    if(!m) return; // item udah dihapus dari menu & nggak ketemu lagi by nama — nggak bisa ditentukan stock key-nya
+    const key = stockKeyOfMenuItem(m);
+    grouped[key] = (grouped[key]||0) + it.qty;
   });
   return grouped;
 }
@@ -4824,14 +4845,29 @@ function renderDayStrip(){
     const [y,m,dd] = iso.split('-').map(Number);
     const dateObj = new Date(y,m-1,dd);
     const count = allOrders.filter(o=>o.delivery_date===iso).length;
+    const hc = window.hampersCount ? window.hampersCount(iso) : 0;
     return `
       <div class="day-chip ${iso===selectedBesokDate?'active':''}" onclick="selectBesokDate('${iso}')">
         <div class="dname">${DAY_ABBR[dateObj.getDay()]}</div>
         <div class="dnum">${dd}</div>
         ${count>0 ? `<div class="dcount">${count}</div>` : ''}
+        ${hc>0 ? `<div class="dcount hp">🎁${hc}</div>` : ''}
       </div>`;
   }).join('');
 }
+window.hampersChanged = () => {
+  const aktif = id => { const t = document.getElementById(id); return !!(t && t.classList.contains('active')); };
+  const sig = window.hampersStockSig ? window.hampersStockSig() : '';
+  if(sig !== window.hampersChanged._sig){ // isi/tanggal hampers berubah -> angka stok ikut berubah
+    window.hampersChanged._sig = sig;
+    if(menuItems.length){
+      if(aktif('tab-menu') && !stokMode) renderMenuManage();
+      else if(aktif('tab-order') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#menuPickerArea'))) renderMenuPicker();
+    }
+  }
+  if(aktif('tab-besok') && !ordersFetchPromise){ renderDayStrip(); renderBesokList(); }
+  if(aktif('tab-riwayat')) rerenderRiwayatHampers();
+};
 function selectBesokDate(iso){ selectedBesokDate = iso; activeItemFilter = null; renderDayStrip(); renderBesokList(); }
 // Total harga LIVE — pakai harga TERBARU dari Menu buat item yang masih ketemu (via item_id,
 // fallback nama buat order lama), item yang udah dihapus dari Menu tetep pakai harga beku
@@ -4879,6 +4915,7 @@ function ongkirDiskonRowHtml(o, itemsTotalForDiscount, clickOrderId){
 }
 function toggleItemFilter(name){ activeItemFilter = (activeItemFilter === name) ? null : name; renderBesokList(); }
 async function renderBesok(){
+  if(window.hampersRefresh) window.hampersRefresh(); // hampers ikut diambil ulang (maks tiap 15 detik)
   loadSaldoMapFromCache(); // sinkron, instan — biar saldoLineHtml() punya data begitu card pertama digambar
   // Tampilin cache dulu (kalau ada) biar instan, baru refresh diam-diam di background
   const cached = loadPrepCache();
@@ -4997,6 +5034,12 @@ function renderBesokList(){
   const todays = allOrders.filter(o=>o.delivery_date===target)
     .slice()
     .sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0)); // FIX 18 Sep 2026: terbaru di atas
+  const hampersHtml = window.hampersDayHtml ? window.hampersDayHtml(target) : '';
+  if(todays.length===0 && hampersHtml){
+    activeItemFilter = null;
+    area.innerHTML = `<p class="section-sub" style="margin-top:0;">${formatDateLong(target)}</p>${hampersHtml}`;
+    return;
+  }
   if(todays.length===0){
     activeItemFilter = null;
     area.innerHTML = `<p class="section-sub" style="margin-top:0;">${formatDateLong(target)}</p><div class="empty-state"><div class="glyph">📭</div>${(!staffSession || lastOrdersFetchAt) ? 'Belum ada orderan buat tanggal ini.' : ordersFetchFailed ? 'Gagal ambil data terbaru. Tap tab Prep buat coba lagi.' : 'Lagi ambil data terbaru…'}</div>`;
@@ -5071,6 +5114,7 @@ function renderBesokList(){
     html += `<p class="section-sub" style="margin-top:-8px;">Nampilin ${cardsToShow.length} orderan yang pesen "${escapeHtml(filterLabel)}". Tap pill lagi buat lepas filter.</p>`;
   }
 
+  if(!activeItemFilter) html += hampersHtml; // 18 Des 2026: hampers hari ini di atas kartu orderan biasa (stok/pill/total Prep tidak berubah)
   html += cardsToShow.map(o=>{
     const liveTotal = computeLiveOrderTotal(o, menuByIdBesok);
     return `
@@ -5127,6 +5171,7 @@ function debouncedRenderRiwayat(){
 const riwayatSearchCache = {};
 let riwayatSearchSeq = 0; // penanda urutan request — hasil yg lebih tua diabaikan kalau ada yg lebih baru udah balik duluan
 async function renderRiwayat(){
+  if(window.hampersRefresh) window.hampersRefresh();
   await renderRiwayatList();
 }
 async function renderRiwayatList(){
@@ -5246,12 +5291,37 @@ function refreshPage(){
   if(Object.keys(orderSelections).length > 0 && !confirm('Ada order yang belum disimpan. Refresh halaman? Isi order akan hilang.')) return;
   location.reload();
 }
+function rerenderRiwayatHampers(){
+  const q = document.getElementById('riwayatSearch').value.trim().toLowerCase();
+  const f = document.getElementById('riwayatDateFrom').value, t = document.getElementById('riwayatDateTo').value;
+  if(q || f || t){ renderRiwayatList(); return; }
+  if(riwayatDefaultSnapshotLoaded) renderRiwayatCards(riwayatDefaultSnapshot);
+}
+function hampersRiwayatCardHtml(o){
+  return `<div class="order-card ${o.paid?'paid':'unpaid'}" data-order-id="${o.order_id}" data-hampers="1">
+      <div class="top-row">
+        <div style="flex:1;">
+          <div class="cust">${escapeHtml(o.customer_name)}</div>
+          <span class="badge" style="background:var(--chili-tint);color:var(--pink-deep);">🎁 Hampers</span>
+          <span class="badge" style="background:var(--gold-tint);color:var(--gold);">${formatDateShort(o.delivery_date)}</span>
+        </div>
+        <button class="pay-toggle ${o.paid?'paid':''}" onclick="hampersTogglePaid('${o.hid}')">${o.paid?'✓ Lunas':'Belum Lunas'}</button>
+      </div>
+      <div class="items-list">${o.items_html}</div>
+      <div class="bottom-row"><span class="price">${rupiah(o.total)}</span><span class="prep-status">${o.prepared?'✅ Done':'Belum disiapkan'}</span></div>
+    </div>`;
+}
 function renderRiwayatCards(list){
   const area = document.getElementById('riwayatContent');
+  if(staffSession && window.hampersRiwayat){ // 18 Des 2026: pesanan hampers digabung di sini, diurutkan per tanggal kirim
+    const q = document.getElementById('riwayatSearch').value.trim().toLowerCase();
+    const f = document.getElementById('riwayatDateFrom').value, t = document.getElementById('riwayatDateTo').value;
+    list = list.concat(window.hampersRiwayat(q, f, t)).sort((a,b)=> (a.delivery_date||'').localeCompare(b.delivery_date||''));
+  }
   const revenueTotal = list.reduce((sum,o)=> sum + (Number(o.total)||0), 0);
   document.getElementById('riwayatTotalRevenue').textContent = rupiah(revenueTotal);
   if(list.length===0){ area.innerHTML = `<div class="empty-state"><div class="glyph">🗂️</div>Nggak ada orderan yang cocok.</div>`; return; }
-  area.innerHTML = list.map(o=>`
+  area.innerHTML = list.map(o=> o.hampers ? hampersRiwayatCardHtml(o) : `
     <div class="order-card ${o.paid?'paid':'unpaid'}" data-order-id="${o.order_id}">
       <div class="top-row">
         <div onclick="openReceiptView('${o.order_id}')" style="flex:1;">
@@ -7279,6 +7349,9 @@ const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : '
 
 let H = (function(){ try { const p = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); if(p && Array.isArray(p.periode) && Array.isArray(p.orders)) return p; } catch(e) {} return { periode: [], orders: [] }; })();
 let hadData = H.periode.length > 0 || H.orders.length > 0;
+const inflight = new Set(), inflightPaid = new Set(), paidTouched = new Set(); // id yang centang/status bayarnya lagi dikirim: jangan ditimpa data server yang belum tahu
+let lastLoad = 0;
+const changed = () => { try{ if(typeof window.hampersChanged === 'function') window.hampersChanged(); }catch(e){} };
 let tab = 'pesanan', perF = 'all', showPast = false, loading = false, saving = false;
 const perName = id => { const p = H.periode.find(x => x.id === id); return p ? p.nama : ''; };
 const saveCache = () => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(H)); } catch(e) {} };
@@ -7298,8 +7371,14 @@ async function load(silent){
   const ic = $('hpSync'); if(ic && !silent) ic.classList.add('spin');
   try{
     const d = await apiGet('get_hampers', {}, { silent: !!silent || hadData });
+    const prev = H.orders;
     H = { periode: d.periode || [], orders: d.orders || [] };
-    hadData = true; saveCache(); updateBadge();
+    H.orders.forEach(o => {
+      o.done = !!o.done; o.paid = !!o.paid;
+      const p = (inflight.has(o.id) || inflightPaid.has(o.id)) ? prev.find(x => x.id === o.id) : null;
+      if(p){ if(inflight.has(o.id)) o.done = !!p.done; if(inflightPaid.has(o.id)) o.paid = !!p.paid; }
+    });
+    hadData = true; lastLoad = Date.now(); saveCache(); updateBadge(); changed();
     if(!$('hpM').classList.contains('hidden')) render();
   } catch(e){
     if(!silent) showToast(e.status === 'not_registered' ? 'Sign in dulu buat lihat Hampers.' : 'Gagal ambil data Hampers: ' + e.message);
@@ -7331,17 +7410,19 @@ function render(){
 
 function persiapanBox(os){
   const tot = {}; let boxes = 0;
-  os.forEach(o => o.lines.forEach(l => { boxes += l.qty; (l.isi || []).forEach(x => { const n = Array.isArray(x) ? x[0] : x.nama, q = Array.isArray(x) ? x[1] : x.qty; tot[n] = (tot[n] || 0) + q * l.qty; }); }));
+  os.forEach(o => o.lines.forEach(l => { boxes += l.qty; }));
+  os.filter(o => !o.done).forEach(o => o.lines.forEach(l => { (l.isi || []).forEach(x => { const n = Array.isArray(x) ? x[0] : x.nama, q = Array.isArray(x) ? x[1] : x.qty; tot[n] = (tot[n] || 0) + q * l.qty; }); }));
   const rows = Object.entries(tot);
+  if(!rows.length) return { boxes, html: `<div class="hp-prep ok">${os.length ? 'Semua pesanan hampers sudah siap 🎉' : ''}</div>` };
   return { boxes, html: `<div class="hp-prep"><b>Persiapan isi paket</b>${rows.map(([n, q]) => `<div class="l"><span>${esc(n)}</span><span>${q}</span></div>`).join('')}</div>` };
 }
 
-function orderCard(o){
-  return `<div class="hp-card" data-oid="${esc(o.id)}">
-    <div class="hp-top"><div class="hp-nm">${esc(o.nama)}${[...new Set(o.lines.map(l => l.periode_id))].map(p => perName(p) ? `<span class="hp-tag">${esc(perName(p))}</span>` : '').join('')}</div><div class="hp-tot">${rupiah(o.total)}</div></div>
-    ${o.lines.map(l => `<div class="hp-ln">${l.qty} &times; ${esc(l.label)}</div>`).join('')}
+function orderCard(o, inPrep){
+  return `<div class="hp-card ${o.done ? 'prepared' : ''}" data-oid="${esc(o.id)}">
+    <div class="hp-top"><div class="hp-nm">${esc(o.nama)}${[...new Set(o.lines.map(l => l.periode_id))].map(p => perName(p) ? `<span class="hp-tag">${esc(perName(p))}</span>` : '').join('')}</div><div class="hp-tot">${rupiah(o.total)}</div><div class="check-toggle ${o.done ? 'checked' : ''}" data-act="done" role="checkbox" aria-checked="${o.done ? 'true' : 'false'}" aria-label="Sudah dikerjakan"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></div></div>
+    ${o.lines.map((l, i) => `<div class="hp-ln" data-act="isi" data-i="${i}" role="button">${l.qty} &times; ${esc(l.label)}<small>ketuk: isi</small></div>`).join('')}
     ${o.note ? `<div class="hp-note">📝 ${esc(o.note)}</div>` : ''}
-    <div class="hp-act"><button type="button" class="hp-btn" data-act="edit">Edit</button><button type="button" class="hp-btn danger" data-act="del">Hapus</button></div>
+    ${inPrep ? '' : '<div class="hp-act"><button type="button" class="hp-btn" data-act="edit">Edit</button><button type="button" class="hp-btn danger" data-act="del">Hapus</button></div>'}
   </div>`;
 }
 
@@ -7356,7 +7437,7 @@ function renderPesanan(){
     const tgls = [...new Set(os.map(o => o.tgl))];
     return tgls.map(t => {
       const g = os.filter(o => o.tgl === t), p = persiapanBox(g);
-      return `<div class="hp-day">${esc(fmtTgl(t))}<span>${g.length} pesanan · ${p.boxes} paket</span></div>${p.html}${g.map(orderCard).join('')}`;
+      return `<div class="hp-day">${esc(fmtTgl(t))}<span>${g.length} pesanan · ${p.boxes} paket · ${g.filter(x => x.done).length}/${g.length} siap</span></div>${p.html}${g.map(orderCard).join('')}`;
     }).join('');
   };
   h += up.length ? group(up) : `<div class="hp-empty">Tidak ada pesanan yang akan datang.</div>`;
@@ -7405,9 +7486,9 @@ $('hpSync').addEventListener('click', () => load(false));
 
 async function delOrder(id){
   const keep = H.orders;
-  H.orders = H.orders.filter(o => o.id !== id); saveCache(); render();
+  H.orders = H.orders.filter(o => o.id !== id); saveCache(); render(); changed();
   try{ await apiPost('delete_hampers_order', { id }); showToast('Pesanan hampers dihapus'); }
-  catch(e){ H.orders = keep; saveCache(); render(); showToast('Gagal hapus: ' + e.message); }
+  catch(e){ H.orders = keep; saveCache(); render(); changed(); showToast('Gagal hapus: ' + e.message); }
 }
 async function togglePer(p){
   try{ await apiPost('set_hampers_periode_closed', { id: p.id, closed: !p.closed }); showToast(p.closed ? 'Periode dibuka lagi' : 'Periode ditutup'); await load(true); render(); updateBadge(); }
@@ -7562,6 +7643,65 @@ $('hpOrdSave').addEventListener('click', async () => {
   finally { saving = false; $('hpOrdSave').textContent = 'Simpan pesanan'; if(ord) renderOrd(); }
 });
 
+// ---------- centang "sudah dikerjakan" + toast isi paket (layar Hampers DAN tab Prep) ----------
+const rerender = () => { if(!$('hpM').classList.contains('hidden')) render(); changed(); };
+async function setDone(id, done){
+  const get = () => H.orders.find(x => x.id === id);
+  const o = get(); if(!o) return;
+  const old = !!o.done; o.done = done; inflight.add(id); saveCache(); rerender();
+  try{ await apiPost('set_hampers_prepared', { id, done }); }
+  catch(e){ const c = get(); if(c) c.done = old; saveCache(); rerender(); showToast('Gagal simpan centang: ' + e.message); }
+  finally{ inflight.delete(id); }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.hp-card [data-act="done"], .hp-card [data-act="isi"]'); if(!b) return;
+  const card = b.closest('[data-oid]'), o = card && H.orders.find(x => x.id === card.dataset.oid); if(!o) return;
+  if(b.dataset.act === 'done'){ setDone(o.id, !o.done); return; }
+  const l = o.lines[+b.dataset.i]; if(!l) return;
+  showToast(l.label + ' (isi 1 paket): ' + (isiTxt(l) || 'isi tidak tercatat'), 7000);
+});
+const dayOrders = iso => H.orders.filter(o => o.tgl === iso);
+window.hampersCount = iso => dayOrders(iso).filter(o => !o.done).length;
+window.hampersDayHtml = iso => {
+  const os = dayOrders(iso); if(!os.length) return '';
+  return `<div class="hp-prepbox"><div class="hp-pb-h"><b>🎁 Hampers</b><span>${os.filter(o => o.done).length}/${os.length} siap</span></div>${persiapanBox(os).html}${os.map(o => orderCard(o, true)).join('')}</div>`;
+};
+async function setPaid(id, paid){
+  const get = () => H.orders.find(x => x.id === id);
+  const o = get(); if(!o) return;
+  const old = !!o.paid; o.paid = paid; paidTouched.add(id); inflightPaid.add(id); saveCache(); rerender();
+  try{ await apiPost('set_hampers_paid', { id, paid }); }
+  catch(e){ const c = get(); if(c) c.paid = old; saveCache(); rerender(); showToast('Gagal simpan status bayar: ' + e.message); }
+  finally{ inflightPaid.delete(id); }
+}
+window.hampersTogglePaid = id => { const o = H.orders.find(x => x.id === id); if(o) setPaid(id, !o.paid); };
+// Isi hampers sebagai "item pesanan" biasa — dipakai hitungan stok (Prep/Tersedia) di computeDemandBy*.
+window.hampersStockItems = dates => {
+  const out = [];
+  H.orders.filter(o => dates.includes(o.tgl)).forEach(o => o.lines.forEach(l => (l.isi || []).forEach(x => {
+    const arr = Array.isArray(x), nama = arr ? x[0] : x && x.nama, q = Number(arr ? x[1] : x && x.qty) || 0, iid = arr ? x[2] : x && x.item_id;
+    if(nama && q > 0 && l.qty > 0) out.push({ item_id: iid || null, name: nama, qty: q * l.qty });
+  })));
+  return out;
+};
+window.hampersStockSig = () => H.orders.map(o => o.id + '|' + o.tgl + '|' + o.lines.map(l => l.qty).join(',')).join(';');
+// Kartu hampers untuk tab Riwayat: digabung dengan orderan biasa. Mode default = yang belum lunas (yang baru dilunasin sesi ini tetap tampil,
+// sama kayak snapshot orderan biasa); ada filter nama/tanggal = semua yang cocok.
+window.hampersRiwayat = (search, from, to) => {
+  const filtered = !!(search || from || to);
+  return H.orders.filter(o => {
+    if(!filtered) return !o.paid || paidTouched.has(o.id);
+    if(search && !String(o.nama || '').toLowerCase().includes(search)) return false;
+    if(from && o.tgl < from) return false;
+    if(to && o.tgl > to) return false;
+    return true;
+  }).map(o => ({
+    hampers: true, order_id: 'H:' + o.id, hid: o.id, customer_name: o.nama, delivery_date: o.tgl, paid: !!o.paid, total: o.total, prepared: !!o.done,
+    items_html: o.lines.map(l => `<div class="hp-rw-ln"><b>${l.qty} &times; ${esc(l.label)}</b><div class="hp-isi-sm">${esc(isiTxt(l) || 'isi tidak tercatat')}</div></div>`).join('') + (o.note ? `<div class="hnote">📝 ${esc(o.note)}</div>` : ''),
+  }));
+};
+window.hampersRefresh = force => { if(staffSession && (force || Date.now() - lastLoad > 15000)) load(true); };
+
 // ---------- tombol masuk ----------
 $('btnHampers').addEventListener('click', () => openHampers(null));
 // pill di tab Order = shortcut: pindah ke tab Menu (animasi tab), lalu kertas Hampers naik. Back -> balik ke tab Order.
@@ -7595,11 +7735,15 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
   const potong=()=>{ const o=allOrders[0]; if(!o||o.paid) return; const t=o.total; window.SALDO-=t;
     [o,ORDERS[0]].forEach(x=>x&&Object.assign(x,{paid:true,saldo_used:t,saldo_sisa_after:SALDO}));
     customerSaldoMap['bu contoh']={nama:'Bu Contoh',customer_id:'c1',saldo_sisa:SALDO}; savePrepCache(allOrders); switchTab('besok'); selectBesokDate(o.delivery_date); };
+  const contohHampers=()=>{ contoh(); const m=menuItems[0], n=menuItems[1]||menuItems[0]; window.HORDERS.length=0;
+    window.HORDERS.push({id:'hcontoh1',nama:'Bu Contoh',tgl:prepWindowDates()[0],note:'',done:false,total:300000,created_at:new Date().toISOString(),created_by:'latihan',
+      lines:[{paket_id:'k1',periode_id:'p1',label:'Paket A',harga:150000,qty:2,isi:[[m.nama,2],[n.nama,1]]}]});
+    if(window.hampersRefresh) window.hampersRefresh(true); };
   const struk=()=>{ if($('#receiptModal').classList.contains('hidden')&&allOrders[0]) openReceiptView(allOrders[0].order_id); };
   const tulis=(q,v)=>{ const e=vis(q); if(e&&e.value!==v){ e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); } };
   const TOPIK=[
    ['Bikin pesanan',0,'order',[['#custName','Isi nama pemesan.',0,isi('#custName','Bu Contoh')],['#todayQuickBtn','Kirim hari ini? Pakai tombol ini. Selain itu pilih di kolom tanggal.'],['#orderMenuSearch','Cari menu di sini.'],[PLUS,'Ketuk <b>+</b> buat nambah jumlah.',1],['#btnToggleNote','Ada catatan? Buka di sini.',1],['#btnToggleShip','Ongkos kirim dibuka di sini.',1],['#btnDiscountToggle','Diskon dibuka di sini.',1],['#btnSubmitOrder','Simpan orderan.',1],['#receiptModal .btn-share','Ini struknya. <b>Share</b> atau Copy Teks ke customer.'],['#receiptModal button[onclick="kembaliLayar()"]','Tutup struk.',1]]],
-   ['Siapkan, lunasi, edit, hapus',1,'besok',[['#besokContent .order-card','Ini kartu pesanan yang harus disiapkan.'],['.check-toggle','Sudah disiapkan? Centang.',1],['.pay-toggle','Sudah dibayar? Ketuk <b>Belum Lunas</b>.',1],['#besokContent .items-list','Buka kartunya buat <b>edit</b>.',1],[PLUS,'Ubah jumlah, tanggal, atau isian lain.'],['#btnSubmitOrder','Simpan perubahan lewat tombol ini.'],['#btnDeleteOrder','Mau batalin pesanan? <b>Hapus Orderan</b> di sini.']],contoh],
+   ['Siapkan, lunasi, edit, hapus',1,'besok',[['#besokContent .order-card','Ini kartu pesanan yang harus disiapkan.'],['#besokContent .order-card .check-toggle','Sudah disiapkan? Centang.',1],['.pay-toggle','Sudah dibayar? Ketuk <b>Belum Lunas</b>.',1],['#besokContent .items-list','Buka kartunya buat <b>edit</b>.',1],[PLUS,'Ubah jumlah, tanggal, atau isian lain.'],['#btnSubmitOrder','Simpan perubahan lewat tombol ini.'],['#btnDeleteOrder','Mau batalin pesanan? <b>Hapus Orderan</b> di sini.']],contoh],
    ['Nomor & alamat di kartu Prep',1,'besok',[['.pc-ics','Mau kartu pesanan punya <b>nomor &amp; alamat</b> kayak gini? Begini caranya.'],[T('order'),'Mulai dari tab <b>Order</b>.',1],['button[onclick="openCustomerFromOrder()"]','Buka daftar customer.',1],['.lt-mid','Ketuk nama customer.',1],['#ltBtnHome','Ikon rumah: isi alamat. Tekan lama buat ubah.',1],['#ltContactInput','Tulis alamatnya.',0,isi('#ltContactInput','Jl. Contoh No. 1, Bekasi')],['#ltContactSave','Simpan.',1],['#ltBtnWa','Ikon WA: isi nomor telepon.',1],['#ltContactInput','Tulis nomornya.',0,isi('#ltContactInput','081234567890')],['#ltContactSave','Simpan.',1],['#saldoModal button[onclick^="tutupSemuaLayar"]','Tutup daftar customer.',1],[T('besok'),'Buka <b>Prep</b>.',1],['.pc-ics','Jadi deh. Ketuk ikon = salin. Tahan ikon WA = buka chat.']],()=>{ contoh(); [ORDERS[0],allOrders[0]].forEach(o=>{ o.kontak_wa='6281234567890'; o.kontak_alamat='Jl. Contoh No. 1, Bekasi'; }); savePrepCache(allOrders); renderBesokList(); }],
    ['Top up saldo customer',1,'order',[['button[onclick="openCustomerFromOrder()"]','Customer bayar cash tapi lo <b>nggak punya kembalian</b>? Catat aja jadi saldo, nanti belanja berikutnya otomatis kepotong. Buka daftar customer.',1],['.lt-topup','Ketuk angka saldo di kanan nama.',1],['#saldoTopupAmount','Isi nominal titipannya. Angka minus buat koreksi.',0,isi('#saldoTopupAmount','200000')],['#saldoTopupBtn','<b>Top Up</b>.',1],['#saldoDetailView','Saldonya sudah tercatat.'],['#saldoModal button[onclick^="tutupSemuaLayar"]','Tutup.',1],['#custName','Besoknya dia belanja lagi. Isi namanya.',0,isi('#custName','Bu Contoh')],[PLUS,'Pilih pesanannya.',1],['#btnSubmitOrder','Simpan.',1],['#receiptModal .modal-sheet','Di struk kelihatan <b>saldo tersedia</b>.'],['#receiptModal button[onclick="kembaliLayar()"]','Tutup struk.',1],['#besokContent .saldo-hint','Saldo <b>otomatis terpotong</b>, kartunya jadi Lunas.',0,potong],['#receiptModal .modal-sheet','Di struk muncul <b>potongan saldo</b> dan sisanya.',0,struk]]],
    ['Gabung customer dobel',1,'order',[['button[onclick="openCustomerFromOrder()"]','Buka daftar customer.',1],['.lt-mid','Buka customer yang namanya dobel.',1],['.lt-btn-merge','Ketuk <b>Merge</b>.',1],['#ltMergeModal .modal-sheet','Pilih nama tujuan, lalu konfirmasi. Cek dua kali sebelum gabung.']]],
@@ -7612,6 +7756,7 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
    ['Selesai Produksi',1,'menu',[['#tab-menu [onclick^="openEditMenuModal"]','Ketuk nama menu.',1],['#addMenuResepSlot button','Buka <b>Resep</b>.',1],['#btnProduksi','Sudah beres produksi? Ketuk <b>Selesai Produksi</b>.',1],['#confBody','Cek bahan yang berkurang dan stok yang bertambah.'],['#btnSimpan','Kalau sudah benar, <b>Simpan produksi</b>.']]],
    ['Bahan',1,'menu',[HAM,['#btnBahan','<b>Bahan</b> dipakai buat ngedit <b>harga beli</b>. Ubah di sini, HPP semua resep yang pakai bahan itu ikut berubah.',1],['.brow[data-edit]','Ketuk bahan yang harganya naik/turun atau masih kosong.',1],['#bhHarga','Isi harga beli terbaru.'],['#bhBerat','Isi berat kemasannya (kg/gr). Harga per kg dihitung otomatis.'],['#bhSaveItem','<b>Simpan</b> kalau sudah benar.'],['#bhItemX','Tutup.',1],['[data-tarif="upah"]','Upah, listrik, dan gas di <b>Biaya dasar</b> juga masuk HPP. Ketuk barisnya buat ubah.'],['#bhBurger','Ketuk <b>☰</b>.',1],['#bhGoNew','<b>+ Bahan</b>: daftarin bahan baru sekalian harganya.'],['#bhGoPack','<b>+ Packaging</b>: harga kemasan juga masuk HPP.'],['#bhGoStok','Catat stok bahan.']]],
    ['Hampers',1,'menu',[HAM,['#btnHampers','Buka <b>Hampers</b>.',1],['#hpSeg [data-t="paket"]','Buka tab <b>Paket</b> dulu.',1],['#hpBody [data-act="newperiode"]','Owner: bikin periode PO baru.'],['#hpBody [data-act="newpaket"]','Isi periode dengan paket.'],['#hpSeg [data-t="pesanan"]','Kembali ke <b>Pesanan</b>.',1],['#hpBody [data-act="neworder"]','Catat pesanan hampers.',1],['#hpOrdSave','Isi data pemesan dan paket, lalu simpan di sini.']]],
+   ['Hampers di tab Prep',1,'besok',[['#besokContent .hp-prepbox','Pesanan <b>hampers</b> juga muncul di tab Prep, di atas orderan biasa. Nggak perlu pindah tab lagi.'],['#besokContent .hp-prepbox .hp-prep','Ini rekap <b>isi paket</b> yang harus disiapkan hari itu. Pesanan yang sudah dicentang nggak ikut dihitung.'],['#besokContent .hp-card .hp-ln','Lupa isi paketnya apa? Ketuk baris paket.',1],['#besokContent .hp-card .check-toggle','Sudah dikerjakan? Centang.',1],['#besokContent .hp-pb-h span','Penghitung ini ikut berubah. Isi hampers juga ikut dihitung di stok (Tersedia), sama kayak orderan biasa.'],[T('riwayat'),'Buka <b>Riwayat</b>.',1],['#riwayatContent [data-hampers] .hp-rw-ln','Pesanan hampers juga ada di sini, bareng orderan biasa: beli paket apa dan isinya apa.'],['#riwayatContent [data-hampers] .pay-toggle','Tombol bayar sama kayak biasa. Ketuk kalau sudah lunas.',1],['.tab-btn[data-tab="menu"]','Tambah atau edit pesanan hampers tetap lewat <b>Menu › Hampers</b>.']],contohHampers],
    ['Akun & notifikasi',1,'order',[['#deviceChip','Ketuk nama kamu.',1],['#pushSwitch','Nyalakan notifikasi di sini.'],['#btnAuthEmail','Owner: tambah email staf di sini.']]]
   ];
   const css=document.createElement('style');
@@ -7669,7 +7814,7 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
   const sheet=$('#panduanModal .modal-sheet');
   sheet.querySelectorAll(':scope > div:not(:first-child), :scope > p').forEach(x=>x.remove());
   let no=0;
-  [['Order',['Bikin pesanan','Top up saldo customer','Gabung customer dobel']],['Menu',['Tambah, edit, hapus menu','Stok & tampil di tab Order','Bagikan menu','Isi otomatis dari chat WA','Resep','Selesai Produksi','Bahan','Hampers']],['Prep',['Siapkan, lunasi, edit, hapus','Nomor & alamat di kartu Prep']],['History',['Riwayat & pencarian']],['Akun',['Akun & notifikasi']]].forEach(([g,judul])=>{
+  [['Order',['Bikin pesanan','Top up saldo customer','Gabung customer dobel']],['Menu',['Tambah, edit, hapus menu','Stok & tampil di tab Order','Bagikan menu','Isi otomatis dari chat WA','Resep','Selesai Produksi','Bahan','Hampers']],['Prep',['Siapkan, lunasi, edit, hapus','Nomor & alamat di kartu Prep','Hampers di tab Prep']],['History',['Riwayat & pencarian']],['Akun',['Akun & notifikasi']]].forEach(([g,judul])=>{
     sheet.insertAdjacentHTML('beforeend','<div style="margin-top:16px;font:700 12px sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--chili)">'+g+'</div>');
     judul.forEach(j=>{ const k=TOPIK.findIndex(t=>t[0]===j); sheet.insertAdjacentHTML('beforeend','<div style="border-top:1px solid var(--border);padding:11px 0;display:flex;justify-content:space-between;align-items:center"><b>'+(++no)+'. '+j+'</b><button class="field-toggle-pill" onclick="mulaiTur('+k+')">Coba</button></div>'); });
   });

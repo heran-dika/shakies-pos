@@ -1,4 +1,4 @@
-import { handleHampers, hampersReminders, HAMPERS_GET_ACTIONS, HAMPERS_POST_ACTIONS } from './hampers.js'; // PO Hampers (v2 5 Nov 2026: periode + paket; input semua role, kelola owner)
+import { handleHampers, hampersReminders, hampersStockDeductions, HAMPERS_GET_ACTIONS, HAMPERS_POST_ACTIONS } from './hampers.js'; // PO Hampers (v2 5 Nov 2026: periode + paket; input semua role, kelola owner)
 // ==== Cloudflare Worker — Shakies POS Backend (migrasi dari Code_production.gs) ====
 
 // ============================================================================
@@ -2825,6 +2825,14 @@ async function runDailyJobs(env) {
     console.log('archiveOldPaidOrders OK', JSON.stringify(r));
   } catch (err) {
     console.error('archiveOldPaidOrders GAGAL:', err && err.message);
+  }
+  // Hampers (18 Des 2026): potong stok Real untuk pesanan hampers yang tanggal kirimnya sudah lewat. Independen dari arsip
+  // (hampers tidak diarsip), jadi gagal di sini tidak memblok apa pun; dicoba lagi besok (penanda real_deducted cegah dobel).
+  try {
+    const r = await hampersStockDeductions(env, todayJakartaISO());
+    console.log('hampersStockDeductions OK', JSON.stringify(r));
+  } catch (err) {
+    console.error('hampersStockDeductions GAGAL:', err && err.message);
   }
   // LTV (PRD Customer LTV & Profile, Bagian 8) — independen dari 2 langkah di atas (gak
   // saling butuh urutan), tapi taruh terakhir biar first_order_date/last_order_date-nya
