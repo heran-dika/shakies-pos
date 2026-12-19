@@ -795,10 +795,10 @@ if(window.LATIHAN) (function(){
     </div>
   </header>
 
-  <div id="latihanBar" style="display:none;margin:8px 14px 0;padding:8px 12px;border-radius:10px;border:1px solid var(--gold);background:var(--gold-tint);font-size:13px;align-items:center;gap:8px;">
-    <b style="flex:1;">Mode Latihan — data contoh, tidak disimpan</b>
-    <button type="button" onclick="bukaPanduan()" style="border:1px solid var(--gold);background:#fff;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">Panduan</button>
-    <button type="button" onclick="keluarLatihan()" style="border:none;background:var(--jade-dark);color:#fff;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">Keluar</button>
+  <div id="latihanBar" style="display:none;position:sticky;top:var(--hdr-h,56px);z-index:19;margin:0;padding:8px 18px;background:var(--ink);color:#fff;border-bottom:2px solid #FFC24B;font-size:13px;align-items:center;gap:8px;">
+    <b style="flex:1;line-height:1.3;"><span style="color:#FFC24B;">●</span> Mode Latihan — data contoh, tidak disimpan</b>
+    <button type="button" onclick="bukaPanduan()" style="border:none;background:#FFC24B;color:var(--ink);border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">Panduan</button>
+    <button type="button" onclick="keluarLatihan()" style="border:1px solid rgba(255,255,255,.7);background:transparent;color:#fff;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">Keluar</button>
   </div>
   <div id="sessionBanner" onclick="openDeviceModal()" style="display:none;margin:8px 14px 0;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.35;cursor:pointer;"></div>
 
@@ -6185,8 +6185,11 @@ document.getElementById('categoryListArea').addEventListener('click', function(e
   }, true);
 })();
 function syncHeaderHeightVar(){
-  const h = document.querySelector('header');
-  if(h) document.documentElement.style.setProperty('--header-h', h.offsetHeight + 'px');
+  const h = document.querySelector('header'), bar = document.getElementById('latihanBar');
+  if(!h) return;
+  const hh = h.offsetHeight, bh = (bar && bar.style.display !== 'none') ? bar.offsetHeight : 0; // 18 Des 2026: banner Mode Latihan nempel di bawah header
+  document.documentElement.style.setProperty('--hdr-h', hh + 'px');
+  document.documentElement.style.setProperty('--header-h', (hh + bh) + 'px');
 }
 syncHeaderHeightVar();
 window.addEventListener('resize', syncHeaderHeightVar);
@@ -6207,7 +6210,7 @@ bindDateDisplay('riwayatDateTo', 'riwayatDateToDisplay', { placeholder: 'Sampai 
   watchBack();
   loadStaffSession();
   updateSessionBanner();
-  if(window.LATIHAN){ window.sesiAsli = staffSession; document.getElementById('latihanBar').style.display = 'flex'; }
+  if(window.LATIHAN){ window.sesiAsli = staffSession; const lb = document.getElementById('latihanBar'); lb.style.display = 'flex'; syncHeaderHeightVar(); if(window.ResizeObserver) new ResizeObserver(syncHeaderHeightVar).observe(lb); }
   // 17 Des 2026: muat order simpanan HP PALING AWAL (tab apa pun). Dulu allOrders baru diisi pas buka Prep, jadi prefetch /
   // order baru bisa menimpa cache dan order yang belum terkirim hilang. _pending dari sesi lalu = sudah putus -> _failed (diulang otomatis).
   allOrders = (loadPrepCache() || []).map(o => Object.assign(o._pending ? recoverStalePending(Object.assign({}, o, { updated_at: '2000-01-01' })) : o, { _autoTries: 0 }));
@@ -6267,7 +6270,7 @@ if('serviceWorker' in navigator){
 (function(){
   const sen = document.getElementById('orderSearchSentinel'), fld = document.getElementById('orderSearchField'); if(!sen || !fld) return;
   let raf = 0;
-  const cek = () => { raf = 0; const h = (document.querySelector('header')||{}).offsetHeight || 56; fld.classList.toggle('is-stuck', sen.getBoundingClientRect().top <= h + 1); };
+  const cek = () => { raf = 0; const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || (document.querySelector('header')||{}).offsetHeight || 56; fld.classList.toggle('is-stuck', sen.getBoundingClientRect().top <= h + 1); };
   window.addEventListener('scroll', ()=>{ if(!raf) raf = requestAnimationFrame(cek); }, { passive:true });
   window.addEventListener('resize', cek);
 })();
