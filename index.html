@@ -7818,11 +7818,28 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
     kotak.style.top=Math.max(8,Math.min(diBawah?bawah+44:diAtas?top-h-46:8,innerHeight-h-8))+'px';
   }
   function lanjut(){ const t=vis(L[i][0]); if(L[i][2]&&t){ el=t; if(t.dataset.h){ ['pointerdown','pointerup'].forEach(n=>t.dispatchEvent(new PointerEvent(n,{bubbles:true,cancelable:true}))); } t.click(); } else maju(); }
+  // Mundur = mulai ulang topik dan "memutar" langkah sampai satu langkah sebelumnya (langkah mengubah layar, jadi tidak bisa dilompati).
+  // 18 Des 2026: pemutaran ulang ditutup tirai gelap dan jauh lebih cepat (tunggu elemen muncul, bukan jeda tetap), jadi langsung
+  // sampai di langkah sebelumnya tanpa kelihatan lewat 1-2-3 dulu.
   async function mundur(){
     const j=i-1; if(j<0) return selesai();
-    sibuk=true; await window.mulaiTur(n); 
-    while(i<j){ const k=i; await tidur(450); lanjut(); await tidur(450); if(i===k) maju(); }
-    sibuk=false;
+    sibuk=true;
+    const tirai=Object.assign(document.createElement('div'),{id:'turTirai'});
+    tirai.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55)';
+    document.body.appendChild(tirai);
+    const sembunyi=v=>[kotak,lubang,panah].forEach(x=>x&&(x.style.visibility=v));
+    try{
+      await window.mulaiTur(n); sembunyi('hidden');
+      while(i<j){
+        const k=i, t0=Date.now();
+        while(Date.now()-t0<1500 && !vis(L[k][0])) await tidur(40);
+        await tidur(60); lanjut(); await tidur(90); if(i===k) maju();
+      }
+    } finally {
+      sembunyi(''); tirai.remove(); sibuk=false;
+      const tt=i>=0&&L[i]&&vis(L[i][0]); if(tt&&!tt.closest('nav,.tab-btn')) tt.scrollIntoView({block:'center'}); // layout sudah tenang: pusatkan lagi seperti pas maju
+      taruh();
+    }
   }
   document.addEventListener('click',e=>{
     if(i<0) return;
