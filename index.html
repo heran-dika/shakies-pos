@@ -760,7 +760,10 @@ if(window.LATIHAN) (function(){
 .hp-card.prepared{opacity:.55}
 .hp-top .check-toggle{margin-left:10px;align-self:flex-start}
 .hp-card .hp-ln[data-act="isi"]{display:block;background:#fbf1f3;border:1px dashed var(--pink-deep);border-radius:10px;padding:7px 10px;margin-top:5px;color:var(--ink);cursor:pointer}
-.hp-card .hp-ln small{float:right;color:var(--ink-soft);font-size:11px;margin-top:2px}
+.hp-pop{position:fixed;z-index:200;max-width:min(320px,calc(100vw - 24px));background:var(--surface);border:1.5px solid var(--pink-deep);border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(31,65,114,.18);font-size:14px;line-height:1.4;color:var(--ink)}
+.hp-pop b{font-family:'Fraunces',serif;color:var(--pink-deep);margin-right:6px}
+.hp-pop span{font-size:11.5px;color:var(--ink-soft)}
+.hp-pop div{margin-top:4px}
 .hp-prep.ok{font-size:13px;color:var(--ink-soft)}
 .hp-prepbox{border:1.5px solid var(--pink-deep);border-radius:16px;padding:10px 12px 2px;margin-bottom:16px;background:var(--surface)}
 .hp-pb-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -2049,6 +2052,7 @@ async function apiPost(action, payload){
 
 // ==== TABS ====
 function switchTab(name){
+  if(window.hampersCloseIsi) window.hampersCloseIsi(); // popup isi paket jangan ikut pindah tab
   // FIX 16 Sep 2026 (v13): FAB shortcut "Edit Stock" ditutup tiap pindah tab, biar gak nyangkut
   // ngambang di tab lain (dia position:fixed, bisa keliatan di atas layar manapun kalau lupa ditutup)
   const quickFab = document.getElementById('quickEditStokFab');
@@ -7351,7 +7355,12 @@ let H = (function(){ try { const p = JSON.parse(localStorage.getItem(CACHE_KEY) 
 let hadData = H.periode.length > 0 || H.orders.length > 0;
 const inflight = new Set(), inflightPaid = new Set(), paidTouched = new Set(); // id yang centang/status bayarnya lagi dikirim: jangan ditimpa data server yang belum tahu
 let lastLoad = 0;
-const changed = () => { try{ if(typeof window.hampersChanged === 'function') window.hampersChanged(); }catch(e){} };
+const changed = () => {
+  try{
+    if(isiPop){ const [oid, i] = isiKey.split(':'); const ok = [...document.querySelectorAll('.hp-card[data-oid]')].some(c => c.dataset.oid === oid && c.querySelector('.hp-ln[data-i="' + i + '"]')); if(!ok) closeIsi(); } // barisnya sudah hilang (data berubah)
+    if(typeof window.hampersChanged === 'function') window.hampersChanged();
+  }catch(e){}
+};
 let tab = 'pesanan', perF = 'all', showPast = false, loading = false, saving = false;
 const perName = id => { const p = H.periode.find(x => x.id === id); return p ? p.nama : ''; };
 const saveCache = () => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(H)); } catch(e) {} };
@@ -7420,7 +7429,7 @@ function persiapanBox(os){
 function orderCard(o, inPrep){
   return `<div class="hp-card ${o.done ? 'prepared' : ''}" data-oid="${esc(o.id)}">
     <div class="hp-top"><div class="hp-nm">${esc(o.nama)}${[...new Set(o.lines.map(l => l.periode_id))].map(p => perName(p) ? `<span class="hp-tag">${esc(perName(p))}</span>` : '').join('')}</div><div class="hp-tot">${rupiah(o.total)}</div><div class="check-toggle ${o.done ? 'checked' : ''}" data-act="done" role="checkbox" aria-checked="${o.done ? 'true' : 'false'}" aria-label="Sudah dikerjakan"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></div></div>
-    ${o.lines.map((l, i) => `<div class="hp-ln" data-act="isi" data-i="${i}" role="button">${l.qty} &times; ${esc(l.label)}<small>ketuk: isi</small></div>`).join('')}
+    ${o.lines.map((l, i) => `<div class="hp-ln" data-act="isi" data-i="${i}" role="button">${l.qty} &times; ${esc(l.label)}</div>`).join('')}
     ${o.note ? `<div class="hp-note">📝 ${esc(o.note)}</div>` : ''}
     ${inPrep ? '' : '<div class="hp-act"><button type="button" class="hp-btn" data-act="edit">Edit</button><button type="button" class="hp-btn danger" data-act="del">Hapus</button></div>'}
   </div>`;
@@ -7658,8 +7667,30 @@ document.addEventListener('click', e => {
   const card = b.closest('[data-oid]'), o = card && H.orders.find(x => x.id === card.dataset.oid); if(!o) return;
   if(b.dataset.act === 'done'){ setDone(o.id, !o.done); return; }
   const l = o.lines[+b.dataset.i]; if(!l) return;
-  showToast(l.label + ' (isi 1 paket): ' + (isiTxt(l) || 'isi tidak tercatat'), 7000);
+  const key = o.id + ':' + b.dataset.i;
+  if(isiPop && isiKey === key){ closeIsi(); return; } // ketuk baris yang sama lagi = tutup
+  showIsi(b, l, key);
 });
+// 18 Des 2026: isi paket tampil sebagai popup kecil di dekat baris yang diketuk (bukan toast, supaya tidak ikut pindah halaman).
+// Menutup sendiri kalau layar diketuk di tempat lain, di-scroll, atau app pindah ke background.
+let isiPop = null, isiKey = '';
+function closeIsi(){ if(isiPop){ isiPop.remove(); isiPop = null; isiKey = ''; } }
+function showIsi(anchor, l, key){
+  closeIsi();
+  const p = document.createElement('div'); p.className = 'hp-pop'; p.setAttribute('role', 'dialog');
+  p.innerHTML = `<b>${esc(l.label)}</b><span>isi 1 paket</span><div>${esc(isiTxt(l) || 'isi tidak tercatat')}</div>`;
+  document.body.appendChild(p);
+  const r = anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+  let top = r.bottom + 8; if(top + ph > innerHeight - 12) top = Math.max(12, r.top - ph - 8);
+  p.style.top = top + 'px'; p.style.left = Math.min(Math.max(12, r.left), Math.max(12, innerWidth - pw - 12)) + 'px';
+  isiPop = p; isiKey = key;
+}
+document.addEventListener('pointerdown', e => { if(isiPop && !isiPop.contains(e.target) && !e.target.closest('.hp-ln[data-act="isi"]')) closeIsi(); }, true);
+window.addEventListener('scroll', closeIsi, true);
+window.addEventListener('resize', closeIsi);
+document.addEventListener('visibilitychange', closeIsi);
+window.addEventListener('popstate', closeIsi);
+window.hampersCloseIsi = closeIsi;
 const dayOrders = iso => H.orders.filter(o => o.tgl === iso);
 window.hampersCount = iso => dayOrders(iso).filter(o => !o.done).length;
 window.hampersDayHtml = iso => {
@@ -7756,7 +7787,7 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
    ['Selesai Produksi',1,'menu',[['#tab-menu [onclick^="openEditMenuModal"]','Ketuk nama menu.',1],['#addMenuResepSlot button','Buka <b>Resep</b>.',1],['#btnProduksi','Sudah beres produksi? Ketuk <b>Selesai Produksi</b>.',1],['#confBody','Cek bahan yang berkurang dan stok yang bertambah.'],['#btnSimpan','Kalau sudah benar, <b>Simpan produksi</b>.']]],
    ['Bahan',1,'menu',[HAM,['#btnBahan','<b>Bahan</b> dipakai buat ngedit <b>harga beli</b>. Ubah di sini, HPP semua resep yang pakai bahan itu ikut berubah.',1],['.brow[data-edit]','Ketuk bahan yang harganya naik/turun atau masih kosong.',1],['#bhHarga','Isi harga beli terbaru.'],['#bhBerat','Isi berat kemasannya (kg/gr). Harga per kg dihitung otomatis.'],['#bhSaveItem','<b>Simpan</b> kalau sudah benar.'],['#bhItemX','Tutup.',1],['[data-tarif="upah"]','Upah, listrik, dan gas di <b>Biaya dasar</b> juga masuk HPP. Ketuk barisnya buat ubah.'],['#bhBurger','Ketuk <b>☰</b>.',1],['#bhGoNew','<b>+ Bahan</b>: daftarin bahan baru sekalian harganya.'],['#bhGoPack','<b>+ Packaging</b>: harga kemasan juga masuk HPP.'],['#bhGoStok','Catat stok bahan.']]],
    ['Hampers',1,'menu',[HAM,['#btnHampers','Buka <b>Hampers</b>.',1],['#hpSeg [data-t="paket"]','Buka tab <b>Paket</b> dulu.',1],['#hpBody [data-act="newperiode"]','Owner: bikin periode PO baru.'],['#hpBody [data-act="newpaket"]','Isi periode dengan paket.'],['#hpSeg [data-t="pesanan"]','Kembali ke <b>Pesanan</b>.',1],['#hpBody [data-act="neworder"]','Catat pesanan hampers.',1],['#hpOrdSave','Isi data pemesan dan paket, lalu simpan di sini.']]],
-   ['Hampers di tab Prep',1,'besok',[['#besokContent .hp-prepbox','Pesanan <b>hampers</b> juga muncul di tab Prep, di atas orderan biasa. Nggak perlu pindah tab lagi.'],['#besokContent .hp-prepbox .hp-prep','Ini rekap <b>isi paket</b> yang harus disiapkan hari itu. Pesanan yang sudah dicentang nggak ikut dihitung.'],['#besokContent .hp-card .hp-ln','Lupa isi paketnya apa? Ketuk baris paket.',1],['#besokContent .hp-card .check-toggle','Sudah dikerjakan? Centang.',1],['#besokContent .hp-pb-h span','Penghitung ini ikut berubah. Isi hampers juga ikut dihitung di stok (Tersedia), sama kayak orderan biasa.'],[T('riwayat'),'Buka <b>Riwayat</b>.',1],['#riwayatContent [data-hampers] .hp-rw-ln','Pesanan hampers juga ada di sini, bareng orderan biasa: beli paket apa dan isinya apa.'],['#riwayatContent [data-hampers] .pay-toggle','Tombol bayar sama kayak biasa. Ketuk kalau sudah lunas.',1],['.tab-btn[data-tab="menu"]','Tambah atau edit pesanan hampers tetap lewat <b>Menu › Hampers</b>.']],contohHampers],
+   ['Hampers di tab Prep',1,'besok',[['#besokContent .hp-prepbox','Pesanan <b>hampers</b> juga muncul di tab Prep, di atas orderan biasa. Nggak perlu pindah tab lagi.'],['#besokContent .hp-prepbox .hp-prep','Ini rekap <b>isi paket</b> yang harus disiapkan hari itu. Pesanan yang sudah dicentang nggak ikut dihitung.'],['#besokContent .hp-card .hp-ln','Lupa isi paketnya apa? Ketuk baris paket, isinya muncul. Ketuk di mana saja buat menutup.',1],['#besokContent .hp-card .check-toggle','Sudah dikerjakan? Centang.',1],['#besokContent .hp-pb-h span','Penghitung ini ikut berubah. Isi hampers juga ikut dihitung di stok (Tersedia), sama kayak orderan biasa.'],[T('riwayat'),'Buka <b>Riwayat</b>.',1],['#riwayatContent [data-hampers] .hp-rw-ln','Pesanan hampers juga ada di sini, bareng orderan biasa: beli paket apa dan isinya apa.'],['#riwayatContent [data-hampers] .pay-toggle','Tombol bayar sama kayak biasa. Ketuk kalau sudah lunas.',1],['.tab-btn[data-tab="menu"]','Tambah atau edit pesanan hampers tetap lewat <b>Menu › Hampers</b>.']],contohHampers],
    ['Akun & notifikasi',1,'order',[['#deviceChip','Ketuk nama kamu.',1],['#pushSwitch','Nyalakan notifikasi di sini.'],['#btnAuthEmail','Owner: tambah email staf di sini.']]]
   ];
   const css=document.createElement('style');
