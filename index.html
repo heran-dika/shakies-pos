@@ -67,7 +67,7 @@ if(window.LATIHAN) (function(){
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<!-- 20 Des 2026: meta apple-mobile-web-app-status-bar-style="black-translucent" DIHAPUS — di iOS 27 bikin blur sistem nutup judul header di PWA (WebKit bug 301994). Status bar sekarang opaque ikut warna atas halaman. PWA harus dihapus & di-Add to Home Screen ulang. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Shakies POS">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#2F5D50">
@@ -765,6 +765,7 @@ if(window.LATIHAN) (function(){
 .hp-pop span{font-size:11.5px;color:var(--ink-soft)}
 .hp-pop div{margin-top:4px}
 .hp-prep.ok{font-size:13px;color:var(--ink-soft)}
+.hp-nm[data-act="editprep"]{cursor:pointer}
 .hp-prepbox{border:1.5px solid var(--pink-deep);border-radius:16px;padding:10px 12px 2px;margin-bottom:16px;background:var(--surface)}
 .hp-pb-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .hp-pb-h b{font-family:'Fraunces',serif;font-size:15.5px;color:var(--pink-deep)}
@@ -7431,7 +7432,7 @@ function persiapanBox(os){
 
 function orderCard(o, inPrep){
   return `<div class="hp-card ${o.done ? 'prepared' : ''}" data-oid="${esc(o.id)}">
-    <div class="hp-top"><div class="hp-nm">${esc(o.nama)}${[...new Set(o.lines.map(l => l.periode_id))].map(p => perName(p) ? `<span class="hp-tag">${esc(perName(p))}</span>` : '').join('')}</div><div class="hp-tot">${rupiah(o.total)}</div><div class="check-toggle ${o.done ? 'checked' : ''}" data-act="done" role="checkbox" aria-checked="${o.done ? 'true' : 'false'}" aria-label="Sudah dikerjakan"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></div></div>
+    <div class="hp-top"><div class="hp-nm"${inPrep ? ' data-act="editprep" role="button"' : ''}>${esc(o.nama)}${[...new Set(o.lines.map(l => l.periode_id))].map(p => perName(p) ? `<span class="hp-tag">${esc(perName(p))}</span>` : '').join('')}</div><div class="hp-tot">${rupiah(o.total)}</div><div class="check-toggle ${o.done ? 'checked' : ''}" data-act="done" role="checkbox" aria-checked="${o.done ? 'true' : 'false'}" aria-label="Sudah dikerjakan"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></div></div>
     ${o.lines.map((l, i) => `<div class="hp-ln" data-act="isi" data-i="${i}" role="button">${l.qty} &times; ${esc(l.label)}</div>`).join('')}
     ${o.note ? `<div class="hp-note">📝 ${esc(o.note)}</div>` : ''}
     ${inPrep ? '' : '<div class="hp-act"><button type="button" class="hp-btn" data-act="edit">Edit</button><button type="button" class="hp-btn danger" data-act="del">Hapus</button></div>'}
@@ -7449,7 +7450,7 @@ function renderPesanan(){
     const tgls = [...new Set(os.map(o => o.tgl))];
     return tgls.map(t => {
       const g = os.filter(o => o.tgl === t), p = persiapanBox(g);
-      return `<div class="hp-day">${esc(fmtTgl(t))}<span>${g.length} pesanan · ${p.boxes} paket · ${g.filter(x => x.done).length}/${g.length} siap</span></div>${p.html}${g.map(orderCard).join('')}`;
+      return `<div class="hp-day">${esc(fmtTgl(t))}<span>${g.length} pesanan · ${p.boxes} paket · ${g.filter(x => x.done).length}/${g.length} siap</span></div>${p.html}${g.map(o => orderCard(o)).join('')}`;
     }).join('');
   };
   h += up.length ? group(up) : `<div class="hp-empty">Tidak ada pesanan yang akan datang.</div>`;
@@ -7666,9 +7667,10 @@ async function setDone(id, done){
   finally{ inflight.delete(id); }
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('.hp-card [data-act="done"], .hp-card [data-act="isi"]'); if(!b) return;
+  const b = e.target.closest('.hp-card [data-act="done"], .hp-card [data-act="isi"], .hp-card [data-act="editprep"]'); if(!b) return;
   const card = b.closest('[data-oid]'), o = card && H.orders.find(x => x.id === card.dataset.oid); if(!o) return;
   if(b.dataset.act === 'done'){ setDone(o.id, !o.done); return; }
+  if(b.dataset.act === 'editprep'){ closeIsi(); openOrd(o); return; }
   const l = o.lines[+b.dataset.i]; if(!l) return;
   const key = o.id + ':' + b.dataset.i;
   if(isiPop && isiKey === key){ closeIsi(); return; } // ketuk baris yang sama lagi = tutup
@@ -7790,7 +7792,7 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
    ['Selesai Produksi',1,'menu',[['#tab-menu [onclick^="openEditMenuModal"]','Ketuk nama menu.',1],['#addMenuResepSlot button','Buka <b>Resep</b>.',1],['#btnProduksi','Sudah beres produksi? Ketuk <b>Selesai Produksi</b>.',1],['#confBody','Cek bahan yang berkurang dan stok yang bertambah.'],['#btnSimpan','Kalau sudah benar, <b>Simpan produksi</b>.']]],
    ['Bahan',1,'menu',[HAM,['#btnBahan','<b>Bahan</b> dipakai buat ngedit <b>harga beli</b>. Ubah di sini, HPP semua resep yang pakai bahan itu ikut berubah.',1],['.brow[data-edit]','Ketuk bahan yang harganya naik/turun atau masih kosong.',1],['#bhHarga','Isi harga beli terbaru.'],['#bhBerat','Isi berat kemasannya (kg/gr). Harga per kg dihitung otomatis.'],['#bhSaveItem','<b>Simpan</b> kalau sudah benar.'],['#bhItemX','Tutup.',1],['[data-tarif="upah"]','Upah, listrik, dan gas di <b>Biaya dasar</b> juga masuk HPP. Ketuk barisnya buat ubah.'],['#bhBurger','Ketuk <b>☰</b>.',1],['#bhGoNew','<b>+ Bahan</b>: daftarin bahan baru sekalian harganya.'],['#bhGoPack','<b>+ Packaging</b>: harga kemasan juga masuk HPP.'],['#bhGoStok','Catat stok bahan.']]],
    ['Hampers',1,'menu',[HAM,['#btnHampers','Buka <b>Hampers</b>.',1],['#hpSeg [data-t="paket"]','Buka tab <b>Paket</b> dulu.',1],['#hpBody [data-act="newperiode"]','Owner: bikin <b>periode</b> PO baru, misalnya Natal. Tanggal buka dan tutup cuma <b>pengingat</b>: periode nggak ketutup sendiri, jadi pesanan yang menyusul masih bisa dicatat.'],['#hpBody [data-act="newpaket"]','Isi periode dengan paket (nama, harga, isi).'],['#hpBody [data-act="toggleclose"]','Kalau periode sudah nggak kepakai, owner <b>menutupnya manual</b> di sini. Paketnya jadi nggak bisa dipesan lagi, pesanan lama tetap aman. Bisa dibuka lagi.'],['#hpSeg [data-t="pesanan"]','Kembali ke <b>Pesanan</b>.',1],['#hpBody [data-act="neworder"]','Catat pesanan hampers. Pesanan susulan boleh, selama periodenya belum ditutup.',1],['#hpOrdTgl','<b>Tanggal kirim</b> jadi acuan pengiriman: di tab <b>Prep</b>, pesanan muncul di hari ini. Bawaannya tanggal PO tutup, boleh diganti per pesanan.'],['#hpOrdSave','Isi pemesan dan paket, lalu simpan di sini.']]],
-   ['Hampers di tab Prep',1,'besok',[['#besokContent .hp-prepbox','Pesanan <b>hampers</b> juga muncul di tab Prep, di atas orderan biasa. Nggak perlu pindah tab lagi.'],['#besokContent .hp-prepbox .hp-prep','Ini rekap <b>isi paket</b> yang harus disiapkan hari itu. Pesanan yang sudah dicentang nggak ikut dihitung.'],['#besokContent .hp-card .hp-ln','Lupa isi paketnya apa? Ketuk baris paket, isinya muncul. Ketuk di mana saja buat menutup.',1],['#besokContent .hp-card .check-toggle','Sudah dikerjakan? Centang.',1],['#besokContent .hp-pb-h span','Penghitung ini ikut berubah. Isi hampers juga ikut dihitung di stok (Tersedia), sama kayak orderan biasa.'],[T('riwayat'),'Buka <b>Riwayat</b>.',1],['#riwayatContent [data-hampers] .hp-rw-ln','Pesanan hampers juga ada di sini, bareng orderan biasa: beli paket apa dan isinya apa.'],['#riwayatContent [data-hampers] .pay-toggle','Tombol bayar sama kayak biasa. Ketuk kalau sudah lunas.',1],['.tab-btn[data-tab="menu"]','Tambah atau edit pesanan hampers tetap lewat <b>Menu › Hampers</b>.']],contohHampers],
+   ['Hampers di tab Prep',1,'besok',[['#besokContent .hp-prepbox','Pesanan <b>hampers</b> juga muncul di tab Prep, di atas orderan biasa. Nggak perlu pindah tab lagi.'],['#besokContent .hp-prepbox .hp-prep','Ini rekap <b>isi paket</b> yang harus disiapkan hari itu. Pesanan yang sudah dicentang nggak ikut dihitung.'],['#besokContent .hp-card .hp-ln','Lupa isi paketnya apa? Ketuk baris paket, isinya muncul. Ketuk di mana saja buat menutup.',1],['#besokContent .hp-card .check-toggle','Sudah dikerjakan? Centang.',1],['#besokContent .hp-card .hp-nm','Mau ubah pesanan (nama, paket, tanggal kirim)? Ketuk <b>nama pemesan</b>, langsung masuk ke edit.'],['#besokContent .hp-pb-h span','Penghitung ini ikut berubah. Isi hampers juga ikut dihitung di stok (Tersedia), sama kayak orderan biasa.'],[T('riwayat'),'Buka <b>Riwayat</b>.',1],['#riwayatContent [data-hampers] .hp-rw-ln','Pesanan hampers juga ada di sini, bareng orderan biasa: beli paket apa dan isinya apa.'],['#riwayatContent [data-hampers] .pay-toggle','Tombol bayar sama kayak biasa. Ketuk kalau sudah lunas.',1],['.tab-btn[data-tab="menu"]','Pesanan hampers <b>baru</b> dicatat lewat <b>Menu › Hampers</b>. Mengubahnya bisa dari sini (ketuk nama) atau dari layar Hampers.']],contohHampers],
    ['Akun & notifikasi',1,'order',[['#deviceChip','Ketuk nama kamu.',1],['#pushSwitch','Nyalakan notifikasi di sini.'],['#btnAuthEmail','Owner: tambah email staf di sini.']]]
   ];
   const css=document.createElement('style');
