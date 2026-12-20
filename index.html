@@ -67,7 +67,7 @@ if(window.LATIHAN) (function(){
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- 20 Des 2026: meta apple-mobile-web-app-status-bar-style="black-translucent" DIHAPUS — di iOS 27 bikin blur sistem nutup judul header di PWA (WebKit bug 301994). Status bar sekarang opaque ikut warna atas halaman. PWA harus dihapus & di-Add to Home Screen ulang. -->
 <meta name="apple-mobile-web-app-title" content="Shakies POS">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#2F5D50">
@@ -91,13 +91,6 @@ if(window.LATIHAN) (function(){
   button{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;}
   button:active{filter:brightness(.92);}
   *{box-sizing:border-box;}
-  /* FIX 20 Des 2026: iOS 27 gambar blur sistem di atas PWA Home Screen (WebKit bug 301994) -> judul SHAKIES buram.
-     CSS filter gak bisa matiin. Workaround: strip fixed solid di paling atas (min 6px tinggi, min 80% lebar, max 4px dari tepi atas).
-     Cuma aktif di iOS + mode standalone; warna = --bg biar nyatu sama header. Strip ada di area status bar (di atas safe-area), gak nutup konten. */
-  .ios-top-strip{display:none;}
-  @supports (-webkit-touch-callout:none){ @media (display-mode:standalone){
-    .ios-top-strip{display:block;position:fixed;top:0;left:0;width:100%;height:10px;background:var(--bg);pointer-events:none;z-index:9999;}
-  } }
   html,body{margin:0;padding:0;touch-action:pan-y;overflow-x:clip;}
   body{background:var(--bg);color:var(--ink);font-family:'DM Sans',sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;padding-bottom:78px;}
   .wrap{max-width:480px;margin:0 auto;position:relative;}
@@ -784,7 +777,6 @@ if(window.LATIHAN) (function(){
 </style>
 </head>
 <body>
-<div class="ios-top-strip" aria-hidden="true" data-html2canvas-ignore></div>
 <div class="wrap">
   <header>
     <div class="brand">
