@@ -3,6 +3,27 @@
 <head>
 <meta charset="UTF-8">
 <script>
+/* ===== Helper format angka: titik ribuan, koma desimal (dipakai kolom Rupiah/listrik/watt) ===== */
+window.fmtNum = function(s){ s = String(s==null?'':s); if(s==='') return ''; const p = s.split('.'); const ig = p[0]===''?'':Number(p[0]).toLocaleString('id-ID'); return p.length>1 ? (ig||'0')+','+p[1] : ig; };
+window.makeFmt = function(el, dec){
+  if(!el || el.__fmt) return; el.__fmt = 1; el.type = 'text'; el.setAttribute('inputmode', dec?'decimal':'numeric'); el.removeAttribute('step'); el.removeAttribute('min');
+  const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+  Object.defineProperty(el,'value',{configurable:true,
+    get(){ return d.get.call(el).replace(/\./g,'').replace(',','.'); },
+    set(v){ d.set.call(el, window.fmtNum(v)); }});
+  el.addEventListener('input', () => {
+    const raw = d.get.call(el), pos = el.selectionStart, cnt = [...raw.slice(0,pos)].filter(c=>/[\d,]/.test(c)).length;
+    let s = raw.replace(/[^\d,]/g,''); if(!dec) s = s.replace(/,/g,'');
+    const parts = s.split(','), ig = parts[0]===''?(parts.length>1?'0':''):Number(parts[0]).toLocaleString('id-ID');
+    const out = ig + (parts.length>1?','+parts.slice(1).join(''):'');
+    d.set.call(el,out); let c=0,i=0; for(;i<out.length&&c<cnt;i++) if(/[\d,]/.test(out[i])) c++;
+    try{ el.setSelectionRange(i,i); }catch(e){}
+  });
+  d.set.call(el, window.fmtNum(d.get.call(el)));
+};
+
+</script>
+<script>
 // MODE LATIHAN (?latihan=1): penyimpanan di memori + server tiruan. Data asli nggak dibaca & nggak ditulis.
 window.LATIHAN = new URLSearchParams(location.search).get('latihan') === '1';
 if(window.LATIHAN) (function(){
@@ -528,6 +549,7 @@ if(window.LATIHAN) (function(){
 .rs .rs-ns .val{flex:1;text-align:center;padding:10px 6px;font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:17px}
 .rs .hint{font-size:11.5px;color:var(--ink-soft);margin-top:5px}
 .rs .hpp{background:var(--gold-tint);border:1px solid var(--gold);border-radius:var(--radius-sm);padding:11px 13px;margin-top:12px}
+.rs #sellList strong{font-family:'IBM Plex Mono',monospace;font-size:20px;font-weight:700;color:var(--ink,#1f4172)}
 .rs .hpp strong{font-family:'IBM Plex Mono',monospace;font-size:17px;color:var(--gold)}
 .rs .sticky-foot{position:sticky;bottom:0;background:var(--surface);padding:12px 0 calc(14px + env(safe-area-inset-bottom));margin-top:14px;border-top:1px solid var(--border)}
 .rs button.primary{width:100%;border:none;background:var(--jade);color:#fff;border-radius:var(--radius-sm);padding:14px;font-size:15px;font-weight:700}
@@ -1431,12 +1453,15 @@ if(window.LATIHAN) (function(){
     <label class="lb" style="margin-top:4px" id="jLbl">Jangkar</label>
     <div class="rs-ns"><button type="button" data-h="jm:0" id="jm" aria-label="kurangi">−</button><div class="val" id="jVal"></div><button type="button" data-h="jp:0" id="jp" aria-label="tambah">+</button></div>
     <div class="hint" id="jHint"></div>
+    <div class="mk-banner" id="simBn" style="display:none">🧪 Mode simulasi: tidak disimpan, resep asli tidak berubah. Matikan, ganti, atau tambah bahan dan packaging, lihat HPP-nya di bawah.<br><div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="secondary" id="simReset" style="margin:0">↺ Reset</button><button type="button" class="secondary" id="simExit" style="margin:0">Keluar simulasi</button></div></div>
     <label class="lb">Bahan untuk adonan ini</label><div class="tbl" id="tbl"></div>
+    <div id="simAddB" style="display:none"><button type="button" class="secondary" data-simadd="b" style="margin:6px 0 0">+ Bahan sementara</button></div>
     <div id="enrWrap"><label class="lb">Waktu & energi (ikut ukuran adonan)</label><div class="tbl" id="enr"></div></div>
-    <div id="pkWrap"><label class="lb">Packaging (per pcs)</label><div class="tbl" id="pk"></div></div>
-    <label class="lb">Hasil adonan</label><div id="hasilV"></div><div class="hint" id="yHint"></div>
+    <div id="pkWrap"><label class="lb">Packaging (per pcs)</label><div class="tbl" id="pk"></div><div id="pkNote"></div></div>
+    <label class="lb">Hasil adonan</label><div id="hasilV"></div><div class="hint" id="yHint"></div><div id="hasilNote"></div>
     <div class="hpp" id="hppBox"><div class="sub">HPP penuh</div><div id="hppList"></div><div class="sub" id="hppNote" style="margin-top:3px"></div>
-      <div id="profitWrap" style="margin-top:10px;border-top:1px dashed var(--gold);padding-top:10px"><div class="numlbl">Target profit (dari harga jual)</div><div class="rs-ns" style="max-width:220px"><button type="button" data-h="pm:0" aria-label="kurangi profit">−</button><div class="val" id="pfVal"></div><button type="button" data-h="pp:0" aria-label="tambah profit">+</button></div><div class="sub" style="margin-top:8px">Harga jual (HPP ÷ (1 − profit))</div><div id="sellList"></div></div></div>
+      </div>
+    <div id="profitWrap" style="margin-top:14px"><label class="lb">HARGA JUAL TARGET PROFIT</label><div class="two" style="align-items:center"><button type="button" class="secondary owner-only" id="btnSim" aria-pressed="false" style="margin:0;width:auto;justify-self:start;white-space:nowrap;background:#fff;border:2px solid var(--ink,#1f4172);color:var(--ink,#1f4172);font-weight:700">🧪 Simulasi</button><div class="rs-ns" id="pfStep" style="grid-column:2"><button type="button" data-h="pm:0" aria-label="kurangi profit">−</button><div class="val" id="pfVal"></div><button type="button" data-h="pp:0" aria-label="tambah profit">+</button></div></div><div class="sub" style="margin-top:8px">Harga jual (HPP ÷ (1 − profit))</div><div id="sellList"></div></div>
     <div id="noteWrap" style="display:none"><label class="lb">Catatan</label><div id="noteV" class="notev"></div></div>
   </div>
   <div id="editR" style="display:none"></div>
@@ -1446,6 +1471,17 @@ if(window.LATIHAN) (function(){
 <div class="modal-overlay hidden" id="resepDiscM"><div class="modal-sheet rs">
   <div class="sheet-head"><h3 style="margin:0">Buang perubahan?</h3></div><div style="font-size:14px;color:var(--ink-soft)">Perubahan resep yang belum disimpan akan hilang.</div>
   <div class="sticky-foot"><button type="button" class="primary" id="btnBuang" style="background:var(--chili)">Buang perubahan</button><button type="button" class="secondary" id="btnLanjut">Lanjut edit</button></div>
+</div></div>
+<div class="modal-overlay hidden" id="rsEmptyM"><div class="modal-sheet rs">
+  <div class="sheet-head"><h3 style="margin:0">Ada gramasi yang kosong</h3></div><div style="font-size:14px;color:var(--ink-soft)" id="rsEmptyTxt"></div>
+  <div class="sticky-foot"><button type="button" class="primary" id="btnEmptyForce">Simpan tetap</button><button type="button" class="secondary" id="btnEmptyBack">Kembali isi</button></div>
+</div></div>
+<div class="modal-overlay hidden" id="rsOlhM"><div class="modal-sheet rs">
+  <div class="sheet-head"><div><h3 id="olhT" style="margin:0"></h3><div class="sub" id="olhNeed"></div></div><button type="button" class="x" id="olhX" aria-label="Tutup">✕</button></div>
+  <label class="lb" for="olhG" style="margin-top:4px">Mau buat berapa gram?</label><input class="plain" id="olhG" type="number" min="0" step="any" inputmode="decimal" style="text-align:left">
+  <div id="olhPrev"></div>
+  <label class="lb">Cara bikin</label><div class="olh-st" id="olhSteps"></div>
+  <div class="sticky-foot"><button type="button" class="primary" id="olhOk">Buat sekarang</button></div>
 </div></div>
 <!-- ===== Sheet Bahan (Tahap 2) ===== -->
 <div class="modal-overlay hidden" id="bhM"><div class="modal-sheet bh">
@@ -1477,9 +1513,10 @@ if(window.LATIHAN) (function(){
     <div class="hint" id="bhHtxt"></div>
     <div style="margin-top:8px"><button type="button" class="field-toggle-pill" id="bhCust" aria-expanded="false">customize (buka)</button></div>
     <div id="bhCustBox" style="display:none"><div class="cust2">
-      <div><label class="lb" for="bhButir">gr/pcs</label><input class="bplain" id="bhButir" type="number" min="0" step="0.1" inputmode="decimal"></div>
+      <div><label class="lb" for="bhButir">gr per satuan</label><input class="bplain" id="bhButir" type="number" min="0" step="0.1" inputmode="decimal"></div>
       <div><label class="lb" for="bhRend">Rendemen (%)</label><input class="bplain" id="bhRend" type="number" min="1" max="100" step="any" inputmode="decimal" placeholder="100"></div></div>
-      <div class="hint">gr/pcs: berat per butir untuk bahan butiran (telur). Rendemen: bagian yang terpakai dari yang dibeli, mis. 16 butir x 50 gr = 800 gr dari 1 kg = 80%. Kosong = 100%.</div></div>
+      <label class="lb" for="bhSatuan">Satuan takaran (isi kalau gr per satuan diisi)</label><select class="bfi" id="bhSatuan"><option value="butir">butir (telur dll)</option><option value="tsp">tsp (sendok teh)</option><option value="tbsp">tbsp (sendok makan)</option><option value="pinch">pinch (jumput)</option></select>
+      <div class="hint">gr per satuan: berat 1 butir / 1 tsp / 1 tbsp / 1 pinch, timbang sendiri sekali. Di resep bahan ini bisa ditulis dalam satuannya (mis. ½ tsp), gram otomatis. Satu bahan satu satuan. Telur tetap pakai butir seperti sebelumnya. Rendemen: bagian yang terpakai dari yang dibeli, mis. 16 butir x 50 gr = 800 gr dari 1 kg = 80%. Kosong = 100%.</div></div>
   </div>
   <div class="owner-only" id="bhOlahan">
     <div class="olh-head"><label class="lb" style="margin:0">Olahan (opsional)</label><button type="button" class="field-toggle-pill" id="bhOlhPill" aria-expanded="false">buka</button></div>
@@ -1488,6 +1525,7 @@ if(window.LATIHAN) (function(){
     <div id="bhKomp"></div>
     <button type="button" class="secondary" id="bhKompAdd">+ Bahan baku</button>
     <input class="bplain" id="bhKompHasil" type="number" min="0" step="any" inputmode="decimal" placeholder="Hasil per set (gr), kosong = jumlah bahan baku" aria-label="Hasil jadi per set (gram), kosong = jumlah bahan baku" style="margin-top:8px">
+    <label class="lb" for="bhLangkah">Cara bikin (opsional), satu langkah per baris</label><textarea class="bplain" id="bhLangkah" rows="5" placeholder="1. Campur starter, terigu, air.&#10;2. Aduk rata, tutup longgar." style="width:100%;text-align:left;font-family:'DM Sans',sans-serif;font-size:13px"></textarea>
     <div class="hint" id="bhKompHint"></div>
     </div>
   </div>
@@ -1550,6 +1588,8 @@ if(window.LATIHAN) (function(){
   <div class="sticky-foot"><button type="button" class="primary" id="btnSimpan">Simpan produksi</button><button type="button" class="secondary" id="btnConfCancel">Batal</button></div>
 </div></div>
 <div id="rsRowMenu"></div>
+<style>#pfStep .val{background:#fff}#pfStep button{user-select:none;-webkit-user-select:none;touch-action:manipulation}#edHppRows .hr span{font-size:13px}#edHppRows .hr b{font:500 13px 'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums;letter-spacing:0}.simon{background:var(--ink,#1f4172)!important;color:#fff!important}.segrow{display:flex;gap:6px;align-items:stretch;margin-top:2px}.segrow .secondary{flex:1;margin:0!important}.notebtn{flex:none;width:46px;border-radius:12px;border:1.5px solid var(--border,#d8e2dd);background:#fff;font-size:18px;cursor:pointer;padding:0}.notebtn.has{background:var(--jade-tint,#e6f0ec);border-color:var(--jade,#2f7d6b)}.segta{width:100%;margin:6px 0 4px;padding:9px 10px;border:1.5px solid var(--border,#d8e2dd);border-radius:10px;font:13px 'DM Sans',sans-serif;color:var(--ink);resize:vertical}.segnote-v{margin:6px 2px;padding:8px 10px;background:var(--jade-tint,#e6f0ec);border-radius:10px;font-size:13px;white-space:pre-wrap;line-height:1.4}.hwarn{text-align:center;margin-top:8px;color:var(--chili,#c1443c);font-weight:700;font-size:13px}.edbig{font:700 24px 'Fraunces',serif;margin:2px 0 8px;color:var(--ink)}.edbig small{font:500 13px 'DM Sans',sans-serif;color:var(--ink-soft)}#edHppRows .hr{padding:5px 0;border-top:1px dashed var(--border,#d8e2dd)}.swe{display:none!important}.satcol{display:flex;flex-direction:column;gap:4px}.satin2{display:flex;align-items:center;gap:4px}.satin2 input{min-width:0;width:100%;text-align:right}.satin2 span{font-size:11px;color:var(--ink-soft);min-width:24px}.satin2.gr input{padding:5px 8px;font-size:12px}.mk-ln{display:flex;align-items:center;gap:6px;margin-top:4px;white-space:nowrap}.tr em .splain{display:inline-block;width:64px;padding:3px 5px;font-size:12px}.mk-banner{background:#f6ead0;color:#6b4a0c;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:700;margin:8px 0}.mk-sw{appearance:none;width:38px;height:22px;border-radius:99px;background:#d9c6c9;border:0;padding:0;position:relative;cursor:pointer;flex:none;margin:0}.mk-sw::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}.mk-sw.on{background:var(--jade,#2f7d6b)}.mk-sw.on::after{left:19px}.tr.simoff{opacity:.45}.tr.simoff .snm{text-decoration:line-through}.tr .splain{padding:5px 6px;text-align:right;width:100%;min-width:0}.tr select.splain{text-align:left}.mk-chip{font:700 11px 'DM Sans',sans-serif;border:0;border-radius:99px;padding:3px 9px;background:var(--jade-dark,#2f5d50);color:#fff;cursor:pointer}#rsOlhM{z-index:62}.olh-st label{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px}.olh-st input{width:auto;margin-top:3px}.satin{display:flex;align-items:center;gap:6px;margin-top:6px}.satin input{max-width:84px;text-align:right}.satin span{font-size:12px;color:var(--ink-soft)}.er input.warn{border-color:var(--chili,#c1443c)!important;background:#fff5f4}#rsEmptyM{z-index:60}.mk-new{background:var(--jade-tint,#e6f0ec);border-radius:10px;padding:8px 10px;margin:6px 0}</style>
+<script>makeFmt(document.getElementById('bhHarga'), true);</script>
 <script>
 // ==== KONFIGURASI ====
 const CONFIG = {
@@ -4079,6 +4119,18 @@ function animateFabTotal(target){
   }
   fabTotalRAF = requestAnimationFrame(tick);
 }
+// count-up harga jual pas target profit digeser -- easing sama kayak animateFabTotal, durasi 250ms
+function animasiHarga(el, dari, ke){
+  if(!dari || dari === ke) return;
+  const t0 = performance.now();
+  const set = v => { el.dataset.v = v; el.textContent = rupiah(v) + ' / pcs'; };
+  set(dari);
+  (function tick(now){
+    const p = Math.max(0, Math.min(1, (now - t0) / 250));
+    set(Math.round(dari + (ke - dari) * (1 - Math.pow(1 - p, 3))));
+    if(p < 1 && el.isConnected) requestAnimationFrame(tick);
+  })(t0);
+}
 function updateOrderTotal(){
   let itemsTotal = 0;
   Object.values(orderSelections).forEach(v=> itemsTotal += v.qty * v.price );
@@ -6288,20 +6340,24 @@ const f1 = n => n.toLocaleString('id-ID',{minimumFractionDigits:1,maximumFractio
 let RS = null, MB = {}, REC = null, COST = null, S = null, idxCache = null, holdT, holdI, busy = false, tempId = 0;
 const isOwner = () => !!staffSession && (staffSession.is_owner === true || staffSession.role === 'owner');
 const M = b => MB[b] || { n:'?', p:0, pcs:null };
-const totG = rows => rows.reduce((s,x)=>s+x.g,0);
-const biaya = rows => rows.reduce((s,x)=>s+x.g*M(x.b).p,0);
+const totG = rows => rows.reduce((s,x)=>s+(x.off ? 0 : (x.g || 0)),0);
+const biaya = rows => rows.reduce((s,x)=>s+(x.off ? 0 : (x.g || 0)*M(x.b).p),0);
 const ancM = R => M(R.rows[R.anc.i].b), ancF = R => ancM(R).pcs || 1, ancU = R => ancF(R) > 1 ? 'butir' : 'gr', baseG = R => R.rows[R.anc.i].g;
 const baseLbl = R => dF(baseG(R)/ancF(R)) + ' ' + ancU(R) + ' ' + ancM(R).n;
 const kerjaMnt = R => R.kerja == null ? R.proof.reduce((s,x)=>s+x.mnt,0) : R.kerja;
 const ovenTot = R => R.oven.reduce((s,x)=>s+x.mnt,0);
-const pcsTxt = (b,g) => { const m = M(b); return m.pcs && g > 0 ? '≈ ' + String(Math.round(g/m.pcs*2)/2).replace('.',',') + ' butir' : ''; };
+const FRG = {1:'⅛',2:'¼',3:'⅜',4:'½',5:'⅝',6:'¾',7:'⅞'}, SATR = {butir:2, tsp:8, tbsp:8, pinch:2};
+const qtyU = (x,sat) => { if(!sat || sat === 'butir') return String(Math.round(x*2)/2).replace('.',','); const rd = SATR[sat] || 8, n = Math.round(x*rd); if(n === 0) return '<' + (rd === 2 ? '½' : '⅛'); const w = Math.floor(n/rd), r = n % rd; return (w || '') + (r ? FRG[r*(8/rd)] : ''); };
+function parseFrac(s){ s = String(s).trim().replace(/[⅛¼⅜½⅝¾⅞]/g, m => ' ' + ({'⅛':'1/8','¼':'1/4','⅜':'3/8','½':'1/2','⅝':'5/8','¾':'3/4','⅞':'7/8'})[m]).replace(',', '.').trim(); if(!s) return NaN; let t = 0; for(const p of s.split(/\s+/)){ if(p.includes('/')){ const [a,b] = p.split('/').map(Number); if(!(b > 0) || isNaN(a)) return NaN; t += a/b; } else { const v = Number(p); if(isNaN(v)) return NaN; t += v; } } return t; }
+const pcsTxt = (b,g) => { const m = M(b); return m.pcs && g > 0 ? '≈ ' + qtyU(g/m.pcs, m.sat) + ' ' + (m.sat || 'butir') : ''; };
 const nameOf = id => { const it = menuItems.find(m=>m.item_id===id); return it ? it.nama : id; };
-const packFor = (R,id) => R.pack.filter(x=>x.u==='all'||x.u===id).reduce((s,x)=>s+x.p*(x.q||1),0);
+const packFor = (R,id) => R.pack.filter(x=>!x.off && (x.u==='all'||x.u===id)).reduce((s,x)=>s+x.p*(x.q||1),0);
 const eRows = (R,kk) => [
   { n:'Tenaga kerja', mnt:kerjaMnt(R)*kk, jam:COST.upah/COST.pembagi },
   { n:'Listrik AC', mnt:kerjaMnt(R)*kk, jam:COST.watt/1000*COST.listrik },
-  { n:'Gas oven', mnt:ovenTot(R)*kk, jam:COST.gasKgJam*COST.lpg/COST.lpgKg, dari:1, kosong:!COST.gasKgJam }
-].map(x=>({ ...x, c:x.mnt/60*x.jam }));
+  { n:'Gas oven', mnt:ovenTot(R)*kk, jam:COST.gasKgJam*COST.lpg/COST.lpgKg, dari:1, kosong:!COST.gasKgJam },
+  ...(COST.lain || []).map(l => ({ n:l.n, mnt:(l.basis === 'oven' ? ovenTot(R) : kerjaMnt(R))*kk, jam:l.bln/(COST.pembagi || 1), dari:l.basis === 'oven' ? 1 : 0 }))
+].map(x=>{ const o = (R.simE || {})[x.n] || {}, mnt = o.mnt != null ? o.mnt*kk : x.mnt, jam = o.jam != null ? o.jam : x.jam; return { ...x, mnt, jam, off:!!o.off, c:o.off ? 0 : mnt/60*jam }; });
 const eTot = (R,kk) => eRows(R,kk).reduce((s,x)=>s+x.c,0);
 const hppFull = R => { const t = totG(R.rows), g = R.hasil[0].g; return { b:biaya(R.rows)/t*g, o:eTot(R,1)/t*g, k:packFor(R,R.hasil[0].id) }; };
 const k = () => baseG(REC) > 0 ? S.jangkar/baseG(REC) : 1;
@@ -6339,14 +6395,14 @@ async function setupEditButton(item){
 }
 
 // ---------- muat resep dari server ----------
-function mkMaster(list){ MB = {}; list.forEach(b => MB[b.id] = { id:b.id, n:b.nama, p:(b.harga_per_kg||0)/1000, pcs:b.berat_per_butir_dg ? b.berat_per_butir_dg/10 : null, amb:b.ambang_habis_dg, kat:b.kategori || 'bahan', dirty:false }); }
+function mkMaster(list){ MB = {}; list.forEach(b => MB[b.id] = { id:b.id, n:b.nama, p:(b.harga_per_kg||0)/1000, pcs:b.berat_per_butir_dg ? b.berat_per_butir_dg/10 : null, sat:b.satuan || (b.berat_per_butir_dg ? 'butir' : null), stok:b.stok_dg, opn:!!b.opname_at, olh:b.olahan || null, amb:b.ambang_habis_dg, kat:b.kategori || 'bahan', dirty:false }); }
 function fromServer(r){
   const rows = r.bahan.map(x => ({ b:x.bahan_id, g:x.qty_dg/10 }));
   let ai = rows.findIndex(x => x.b === r.jangkar.bahan_id); if(ai < 0) ai = 0;
   const f = M(rows[ai].b).pcs || 1;
   return { item_id:r.item_id, resep_id:r.resep_id, versi:r.versi, rows, anc:{ i:ai, min:r.jangkar.min_dg/10/f, max:r.jangkar.max_dg/10/f, step:r.jangkar.step_dg/10/f },
     proof:r.proofing.map(x=>({n:x.n,mnt:x.mnt})), oven:r.oven.map(x=>({atas:x.atas,bawah:x.bawah,mnt:x.mnt})),
-    pack:r.packaging.map(x=>({ n:x.n, p:x.p||0, u:x.u, b:x.b==null ? null : String(x.b), q:x.q||1 })), note:r.catatan||'', kerja:r.kerja_mnt, pemisah:Array.isArray(r.pemisah) ? r.pemisah.slice() : (r.pemisah_setelah ? [r.pemisah_setelah] : []),
+    pack:r.packaging.map(x=>({ n:x.n, p:x.p||0, u:x.u, b:x.b==null ? null : String(x.b), q:x.q||1 })), note:r.catatan||'', notes:(r.catatan_seg && typeof r.catatan_seg === 'object') ? r.catatan_seg : {}, kerja:r.kerja_mnt, pemisah:Array.isArray(r.pemisah) ? r.pemisah.slice() : (r.pemisah_setelah ? [r.pemisah_setelah] : []),
     hasil:r.hasil.map(h=>({ id:h.item_id, g:h.gramasi_dg/10, n:h.jumlah_bawaan })) };
 }
 function blankRec(itemId){
@@ -6355,7 +6411,7 @@ function blankRec(itemId){
 }
 // rsLoad: 0 idle · 1 lagi memuat (layar sudah di-push) · 2 dibatalkan (Back pas memuat / gagal)
 let rsLoad = 0, rsHold = false; // rsHold: Selesai Produksi ditahan selama data segar belum datang (resep dibuka dari cache)
-const costOf = t => ({ upah:t.upah_bulan, pembagi:t.upah_pembagi, listrik:t.listrik_per_kwh, watt:t.daya_ac_watt, lpg:t.lpg_per_tabung, lpgKg:t.lpg_kg_per_tabung, gasKgJam:t.gas_kg_per_jam });
+const costOf = t => ({ upah:t.upah_bulan, pembagi:t.upah_pembagi, listrik:t.listrik_per_kwh, watt:t.daya_ac_watt, lpg:t.lpg_per_tabung, lpgKg:t.lpg_kg_per_tabung, gasKgJam:t.gas_kg_per_jam, lain:(t.lain || []).map(l => ({ n:l.nama, bln:l.jenis === 'aset' ? (+l.harga || 0) / (+l.umur || 1) : (+l.nominal || 0), basis:l.basis })) });
 async function openResep(itemId){
   if(busy) return; busy = true;
   // 14 Okt 2026: layar di-push SINKRON saat tap (history.pushState butuh user activation; kalau nunggu server dulu,
@@ -6404,7 +6460,7 @@ async function refreshResepBg(itemId, oldR, oldMaster, pr, pb){
     if($('resepM').classList.contains('hidden') || !S || S.from !== itemId || S.edit) return;
     if(JSON.stringify(nr) === JSON.stringify(oldR) && JSON.stringify(nb || []) === JSON.stringify(oldMaster)) return;
     if(!nr){ showToast('Resep ini sudah dihapus. Tutup lalu buka lagi.'); return; }
-    if(S.jangkar === baseG(REC) && !S.h.some(x => x.edited)){ // user belum utak-atik -> pakai data segar
+    if(!S.sim && S.jangkar === baseG(REC) && !S.h.some(x => x.edited)){ // user belum utak-atik -> pakai data segar
       mkMaster(nb || []); REC = fromServer(nr); if(nr.tarif) COST = costOf(nr.tarif);
       S.jangkar = baseG(REC); resetH(); drawResep();
     } else showToast('Resep/harga diperbarui. Tutup lalu buka lagi.');
@@ -6438,43 +6494,125 @@ function recalc(){ const tot = totG(REC.rows)*k(), o = S.h.slice(1).reduce((s,x)
 function drawResep(){
   const ed = !!S.edit;
   $('viewR').style.display = ed ? 'none' : ''; $('editR').style.display = ed ? '' : 'none';
-  $('footV').style.display = ed ? 'none' : ''; $('footE').style.display = ed ? '' : 'none'; $('btnRsEdit').style.display = ed ? 'none' : '';
+  $('footV').style.display = ed ? 'none' : ''; $('footE').style.display = ed ? '' : 'none'; $('btnRsEdit').style.display = ed ? 'none' : ''; $('btnSim').style.display = (ed || !isOwner()) ? 'none' : '';
   if(ed){ drawEditor(); return; }
   recalc();
+  $('simBn').style.display = $('simAddB').style.display = S.sim ? '' : 'none'; $('btnSim').textContent = S.sim ? '🧪 Simulasi · ON' : '🧪 Simulasi'; $('btnSim').classList.toggle('simon', !!S.sim); $('btnSim').setAttribute('aria-pressed', S.sim ? 'true' : 'false');
   const kk = k(), tot = totG(REC.rows)*kk, f = ancF(REC), u = ancU(REC), A = REC.anc, own = isOwner() && COST;
   $('jLbl').textContent = ancM(REC).n + ' (jangkar)'; $('jVal').textContent = dF(S.jangkar/f) + ' ' + u;
   $('jm').classList.toggle('dis', S.jangkar <= A.min*f); $('jp').classList.toggle('dis', S.jangkar >= A.max*f);
   $('jHint').textContent = `Kisaran ${dF(A.min)}–${dF(A.max)} ${u} · tiap tekan ±${dF(A.step)} ${u} · tahan buat cepat`;
   const sepOn = ix => REC.pemisah.includes(ix+1) && ix < REC.rows.length-1;
   $('tbl').innerHTML = `<div class="tr th"><span>Bahan</span><span>Gramasi</span><span class="owner-only">Harga</span></div>` +
-    REC.rows.map((x,ix) => { const pc = pcsTxt(x.b, x.g*kk), m = M(x.b);
-      return `<div class="tr${sepOn(ix)?' sepa':''}"><span>${escapeHtml(m.n)}${pc?`<em>${pc}</em>`:''}</span><span>${f1(x.g*kk)}</span><span class="owner-only">${m.p?rupiah(x.g*kk*m.p):'—'}</span></div>` ; }).join('') +
+    REC.rows.map((x,ix) => { if(S.sim) return simRow(x,ix,kk); const pc = pcsTxt(x.b, x.g*kk), m = M(x.b), sw = m.pcs && m.sat && m.sat !== 'butir';
+      return `<div class="tr${sepOn(ix)?' sepa':''}"><span>${escapeHtml(m.n)}${m.olh?` <button type="button" class="mk-chip" data-olh="${x.b}">olahan ▸ cara bikin</button>`:''}${pc && !sw ? `<em>${pc}</em>` : ''}</span><span>${sw ? qtyU(x.g*kk/m.pcs, m.sat) + ' ' + m.sat + `<em>${f1(x.g*kk)}</em>` : f1(x.g*kk)}</span><span class="owner-only">${m.p?rupiah(x.g*kk*m.p):'—'}</span></div>` ; }).join('') +
     `<div class="tr tot"><span>Total adonan</span><span>${f1(tot)}</span><span class="owner-only">${own?rupiah(biaya(REC.rows)*kk):''}</span></div>` +
-    REC.proof.map(x=>`<div class="ovr"><span>${escapeHtml(x.n)}</span><span>⏱ <b>${x.mnt} mnt</b></span></div>`).join('') +
-    REC.oven.map(x=>`<div class="ovr"><span>🔥 Atas <b>${x.atas}°C</b> · Bawah <b>${x.bawah}°C</b></span><span>⏱ <b>${Math.round(x.mnt*kk)} mnt</b></span></div>`).join('');
+    noteAt('bahan') + REC.proof.map((x,i) => S.sim ? `<div class="ovr"><span>${escapeHtml(x.n)}</span><span>⏱ <input class="splain" type="number" min="0" inputmode="numeric" data-simpf="${i}" value="${x.mnt}" style="width:64px;display:inline-block"> mnt</span></div>` : `<div class="ovr"><span>${escapeHtml(x.n)}</span><span>⏱ <b>${x.mnt} mnt</b></span></div>`).join('') + noteAt('proofing') +
+    REC.oven.map((x,i) => S.sim ? `<div class="ovr"><span>🔥 Atas <b>${x.atas}°C</b> · Bawah <b>${x.bawah}°C</b></span><span>⏱ <input class="splain" type="number" min="0" inputmode="numeric" data-simov="${i}" value="${Math.round(x.mnt*kk)}" style="width:64px;display:inline-block"> mnt</span></div>` : `<div class="ovr"><span>🔥 Atas <b>${x.atas}°C</b> · Bawah <b>${x.bawah}°C</b></span><span>⏱ <b>${Math.round(x.mnt*kk)} mnt</b></span></div>`).join('') + noteAt('oven');
   $('enrWrap').style.display = own ? '' : 'none';
   if(own) $('enr').innerHTML = eRows(REC,kk).map(x=>`<div class="tr e"><span>${x.n}<em>${Math.round(x.mnt)} mnt · ${x.kosong?'belum diisi':rupiah(x.jam)+'/jam'}${x.dari?' · dari oven':''}</em></span><span>${x.kosong?'—':rupiah(x.c)}</span></div>`).join('') + `<div class="tr e tot"><span>Total waktu & energi</span><span>${rupiah(eTot(REC,kk))}</span></div>`;
+  if(S.sim && own) $('enr').innerHTML = simEnrHtml(kk);
   const npcs = x => S.h.filter(y=>x.u==='all'||x.u===y.id).reduce((s,y)=>s+y.n,0), multi = S.h.length > 1;
   $('pkWrap').style.display = REC.pack.length ? '' : 'none';
   $('pk').innerHTML = REC.pack.map(x=>`<div class="tr e"><span>${escapeHtml(x.n)}${multi&&x.u!=='all'?` <small>(${escapeHtml(nameOf(x.u))})</small>`:''}<em class="owner-only">× ${npcs(x)*(x.q||1)} pcs = ${rupiah(x.p*(x.q||1)*npcs(x))}</em></span><span class="owner-only">${rupiah(x.p)}/pcs</span></div>`).join('') +
     `<div class="tr e tot owner-only"><span>Total packaging</span><span>${rupiah(REC.pack.reduce((s,x)=>s+x.p*(x.q||1)*npcs(x),0))}</span></div>`;
+  if(S.sim){ $('pkWrap').style.display = ''; $('pk').innerHTML = simPackHtml(npcs); }
+  $('pkNote').innerHTML = noteAt('packaging'); $('hasilNote').innerHTML = noteAt('hasil');
   const hv = $('hasilV'), key = S.h.map(x=>x.id).join();
   if(hv.dataset.key !== key){ hv.dataset.key = key; hv.innerHTML = S.h.map((x,i)=>`<div style="margin-bottom:10px"><div class="numlbl" style="color:var(--ink);font-weight:700">${escapeHtml(nameOf(x.id))}</div><div class="two"><div><div class="numlbl">Gramasi per roti (mentah)</div><div class="rs-ns"><button type="button" data-h="gm:${i}">−</button><div class="val" id="hg${i}"></div><button type="button" data-h="gp:${i}">+</button></div></div><div><div class="numlbl">Jumlah jadi (layak jual)</div><div class="rs-ns"><button type="button" data-h="nm:${i}">−</button><div class="val" id="hn${i}"></div><button type="button" data-h="np:${i}">+</button></div></div></div></div>`).join(''); }
   S.h.forEach((x,i) => { $('hg'+i).textContent = dF(x.g) + ' gr'; $('hn'+i).textContent = x.n + ' pcs'; });
   const used = S.h.reduce((s,x)=>s+x.g*x.n,0), sisa = tot - used, pcsAll = S.h.reduce((s,x)=>s+x.n,0);
   $('yHint').innerHTML = sisa < -1e-6 ? `<span class="neg">Melebihi adonan ${f1(-sisa)}</span>` : `Terpakai ${f1(used)} dari ${f1(tot)} · sisa ${f1(Math.max(0,sisa))}. Baris pertama otomatis dari sisa adonan.`;
-  $('hppBox').style.display = own ? '' : 'none';
+  $('hppBox').style.display = $('profitWrap').style.display = own ? '' : 'none';
   if(own){ const bt = biaya(REC.rows)*kk + eTot(REC,kk), ref = hppFull(REC);
     const hp = S.h.map(x => used ? x.g*bt/used + packFor(REC,x.id) : 0);
     $('hppList').innerHTML = S.h.map((x,i)=>`<div class="hr"><span>${escapeHtml(nameOf(x.id))}</span><strong>${used?rupiah(hp[i])+' / pcs':'—'}</strong></div>`).join('');
+    if(S.sim) simCmp(hp[0]);
     $('pfVal').textContent = PROFIT + '%'; qs('[data-h="pm:0"]').classList.toggle('dis', PROFIT <= 10); qs('[data-h="pp:0"]').classList.toggle('dis', PROFIT >= 90);
-    $('sellList').innerHTML = S.h.map((x,i)=>`<div class="hr"><span>${escapeHtml(nameOf(x.id))}</span><strong>${used?rupiah(Math.round(hp[i]/(1-PROFIT/100)))+' / pcs':'—'}</strong></div>`).join('');
-    $('hppNote').textContent = `Biaya bahan + waktu & energi dibagi ke gram adonan yang jadi roti, jadi makin banyak pcs makin murah. Packaging per pcs. Acuan resep: ${rupiah(ref.b+ref.o+ref.k)} / pcs.` + (COST.gasKgJam ? '' : ' Biaya gas belum diisi, HPP belum lengkap.') + (REC.rows.some(x => !(M(x.b).p > 0)) ? ' ⚠ Ada bahan yang belum ada harga, isi di Bahan.' : ''); }
+    { const sl = $('sellList'), lama = [...sl.querySelectorAll('strong')].map(e => +e.dataset.v), geser = sl.dataset.p && +sl.dataset.p !== PROFIT; sl.dataset.p = PROFIT;
+      const nilai = S.h.map((x,i) => used ? Math.round(hp[i]/(1-PROFIT/100)) : 0);
+      sl.innerHTML = S.h.map((x,i)=>`<div class="hr"><span>${escapeHtml(nameOf(x.id))}</span><strong data-v="${nilai[i]}">${used?rupiah(nilai[i])+' / pcs':'—'}</strong></div>`).join('');
+      if(geser && used) sl.querySelectorAll('strong').forEach((el,i) => animasiHarga(el, lama[i], nilai[i])); }
+    $('hppNote').innerHTML = escapeHtml(`Biaya bahan + waktu & energi dibagi ke gram adonan yang jadi roti, jadi makin banyak pcs makin murah. Packaging per pcs. Acuan resep: ${rupiah(ref.b+ref.o+ref.k)} / pcs.` + (COST.gasKgJam ? '' : ' Biaya gas belum diisi, HPP belum lengkap.')) + (REC.rows.some(x => !(M(x.b).p > 0)) ? '<div class="hwarn">⚠ Ada bahan yang belum ada harga, isi di Bahan.</div>' : ''); }
   $('noteWrap').style.display = REC.note && REC.note.trim() ? '' : 'none'; $('noteV').textContent = REC.note || '';
   const over = sisa < -1e-6;
-  $('btnProduksi').disabled = over || pcsAll === 0 || S.saving || rsHold;
-  $('btnProduksi').textContent = over ? 'Melebihi adonan' : `Selesai Produksi · +${pcsAll} pcs`;
+  $('btnProduksi').disabled = over || pcsAll === 0 || S.saving || rsHold || !!S.sim;
+  $('btnProduksi').textContent = S.sim ? 'Nonaktif saat simulasi' : over ? 'Melebihi adonan' : `Selesai Produksi · +${pcsAll} pcs`;
 }
+// ---------- Simulasi HPP (owner): ubah di memori saja, nggak pernah disimpan ----------
+const simOpts = sel => Object.values(MB).filter(x => !x.isNew && x.kat !== 'packaging' && (x.id === sel || !REC.rows.some(r => r.b === x.id))).map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${escapeHtml(x.n)}</option>`).join('') + '<option value="__tmp">＋ Bahan sementara…</option>';
+function simRow(x,ix,kk){
+  const m = M(x.b), anc = ix === REC.anc.i, off = !!x.off;
+  const sw = anc ? '' : `<button type="button" class="mk-sw${off ? '' : ' on'}" data-simsw="${ix}" aria-label="aktif"></button>`;
+  const nm = m.tmp ? `<input class="splain" style="text-align:left" data-simtn="${ix}" placeholder="Nama bahan" value="${escapeHtml(m.n)}">` : anc ? `<span class="snm">${escapeHtml(m.n)}</span>` : `<select class="splain" data-simbn="${ix}">${simOpts(x.b)}</select>`;
+  const gv = anc ? `<span>${f1(x.g*kk)}</span>` : `<input class="splain" type="number" inputmode="decimal" min="0" step="any" placeholder="gr" data-simg="${ix}" value="${x.g == null ? '' : Math.round(x.g*kk*10)/10}">`;
+  return `<div class="tr${off ? ' simoff' : ''}"${m.tmp ? ' style="border-bottom:0"' : ''}><span style="display:flex;gap:8px;align-items:center;min-width:0">${sw}${nm}</span>${gv}<span data-simpc="${ix}">${off ? '—' : (m.p ? rupiah((x.g || 0)*kk*m.p) : '—')}</span></div>`
+    + (m.tmp ? `<div class="mk-new" style="margin:0 0 6px"><div class="numlbl">Harga bahan sementara (Rp per kg)</div><input class="plain" type="number" inputmode="numeric" min="0" data-simth="${ix}" placeholder="mis. 70000" value="${m.p ? Math.round(m.p*1000) : ''}"></div>` : '');
+}
+function simPackHtml(npcs){
+  const opt = x => PK().map(m => `<option value="${m.id}" ${String(x.b) === String(m.id) ? 'selected' : ''}>${escapeHtml(m.n)}</option>`).join('') + '<option value="__tmp">＋ Packaging sementara…</option>';
+  return REC.pack.map((x,i) => (x.tmp ? `<div class="mk-new" style="margin:6px 0"><div class="er" style="grid-template-columns:1fr 34px"><input class="tl" data-simpn="${i}" placeholder="Nama packaging sementara" value="${escapeHtml(x.n)}"><button type="button" class="rm" data-simprm="${i}" aria-label="hapus">✕</button></div><div class="er" style="grid-template-columns:1fr 1fr"><div><div class="numlbl">Harga per pcs (Rp)</div><input class="plain" type="number" inputmode="numeric" min="0" data-simpp="${i}" value="${x.p || ''}"></div><div><div class="numlbl">Pcs per roti</div><input class="plain" type="number" inputmode="numeric" min="1" data-simpq="${i}" value="${x.q || 1}"></div></div></div>`
+    : `<div class="er" style="grid-template-columns:38px 1fr 62px 34px;${x.off ? 'opacity:.45' : ''}"><button type="button" class="mk-sw${x.off ? '' : ' on'}" data-simpoff="${i}" aria-label="aktif"></button><select data-simpk="${i}"><option value="">Pilih packaging…</option>${opt(x)}</select><input class="plain" type="number" inputmode="numeric" min="1" data-simpq="${i}" value="${x.q || 1}"><button type="button" class="rm" data-simprm="${i}" aria-label="hapus">✕</button></div>`)).join('')
+    + `<button type="button" class="secondary" data-simpadd="1" style="margin:2px 0 0">+ Packaging sementara</button>`
+    + `<div class="tr e tot owner-only"><span>Total packaging</span><span>${rupiah(REC.pack.filter(x => !x.off).reduce((s,x)=>s+x.p*(x.q||1)*npcs(x),0))}</span></div>`;
+}
+const noteAt = seg => REC.notes && REC.notes[seg] && REC.notes[seg].trim() ? `<div class="segnote-v">📝 ${escapeHtml(REC.notes[seg])}</div>` : '';
+function simEnrHtml(kk){
+  const rs = eRows(REC, kk);
+  return rs.map((x,i) => `<div class="tr e${x.off ? ' simoff' : ''}"><span style="display:flex;gap:8px;align-items:flex-start;min-width:0"><button type="button" class="mk-sw${x.off ? '' : ' on'}" data-simen="${i}" aria-label="aktif" style="margin-top:2px"></button><span><span class="snm">${escapeHtml(x.n)}</span><em><span class="mk-ln"><input class="splain" type="number" min="0" inputmode="decimal" step="any" data-simem="${i}" value="${Math.round(x.mnt*10)/10}"> mnt</span><span class="mk-ln">Rp <input class="splain" type="number" min="0" inputmode="numeric" data-simej="${i}" value="${Math.round(x.jam)}" style="width:84px">/jam${x.dari ? ' · oven' : ''}</span></em></span></span><span>${x.off ? '—' : rupiah(x.c)}</span></div>`).join('') + `<div class="tr e tot"><span>Total waktu & energi</span><span>${rupiah(eTot(REC,kk))}</span></div>`;
+}
+$('enr').addEventListener('click', e => { if(!S.sim) return; const b = e.target.closest('[data-simen]'); if(!b) return; const n = eRows(REC, k())[+b.dataset.simen].n, o = (REC.simE = REC.simE || {}); o[n] = o[n] || {}; o[n].off = !o[n].off; drawResep(); });
+$('enr').addEventListener('input', e => { if(!S.sim) return; const t = e.target, d = t.dataset, kk = k(); let i = d.simem !== undefined ? +d.simem : d.simej !== undefined ? +d.simej : -1; if(i < 0) return;
+  const n = eRows(REC, kk)[i].n, o = (REC.simE = REC.simE || {}); o[n] = o[n] || {};
+  if(d.simem !== undefined) o[n].mnt = (parseFloat(t.value) || 0)/kk; else o[n].jam = parseFloat(t.value) || 0;
+  simRefresh(t); });
+$('tbl').addEventListener('input', e => { if(!S.sim) return; const t = e.target, d = t.dataset;
+  if(d.simpf !== undefined){ REC.proof[+d.simpf].mnt = parseFloat(t.value) || 0; simRefresh(t); }
+  else if(d.simov !== undefined){ REC.oven[+d.simov].mnt = (parseFloat(t.value) || 0)/k(); simRefresh(t); } });
+$('pk').addEventListener('click', e => { if(!S.sim) return; const b = e.target.closest('[data-simpoff]'); if(b){ const x = REC.pack[+b.dataset.simpoff]; x.off = !x.off; drawResep(); } });
+function simBase(){
+  const sR = REC, sM = MB; REC = S.sim.bkREC; MB = S.sim.bkMB;
+  try{ const kk = k(), tot = totG(REC.rows)*kk, o = S.h.slice(1).reduce((s,x)=>s+x.g*x.n,0), r = S.h[0], n = r.g > 0 ? Math.max(0, Math.floor((tot-o)/r.g+1e-9)) : 0, used = r.g*n + o, bt = biaya(REC.rows)*kk + eTot(REC,kk); return used ? r.g*bt/used + packFor(REC, r.id) : 0; }
+  finally { REC = sR; MB = sM; }
+}
+function simCmp(cur){
+  const b = simBase(), d = cur - b, col = d < 0 ? 'var(--jade-dark,#2f5d50)' : d > 0 ? 'var(--chili,#c1443c)' : 'inherit';
+  $('hppList').insertAdjacentHTML('beforeend', `<div class="hr" style="border-top:1px dashed var(--gold);margin-top:6px;padding-top:6px"><span>HPP asli (resep tersimpan)</span><strong>${rupiah(b)} / pcs</strong></div><div class="hr"><span>Selisih simulasi</span><strong style="color:${col}">${d > 0 ? '+' : d < 0 ? '−' : ''}${rupiah(Math.abs(d))} / pcs</strong></div>`);
+}
+function simExit(){ if(!S.sim) return; REC = S.sim.bkREC; MB = S.sim.bkMB; S.sim = null; resetH(); }
+function simRefresh(el){
+  const a = [...el.attributes].find(x => x.name.indexOf('data-sim') === 0); drawResep();
+  if(a){ const n = qs('#resepM [' + a.name + '="' + a.value + '"]'); if(n){ n.focus(); try{ const L = n.value.length; n.setSelectionRange(L, L); }catch(e){} } }
+}
+$('btnSim').onclick = () => {
+  // tombol Simulasi harus tetep di posisi layar yang sama walau konten di atasnya nambah/berkurang
+  const btn = $('btnSim'), y0 = btn.getBoundingClientRect().top;
+  if(S.sim) simExit(); else S.sim = { bkREC:clone(REC), bkMB:clone(MB) }; drawResep();
+  let sc = btn.parentElement;
+  while(sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+  const geser = btn.getBoundingClientRect().top - y0;
+  if(sc) sc.scrollTop += geser; else window.scrollBy(0, geser);
+};
+$('simExit').onclick = () => $('btnSim').click();
+$('simReset').onclick = () => { if(!S.sim) return; REC = clone(S.sim.bkREC); MB = clone(S.sim.bkMB); resetH(); drawResep(); };
+$('tbl').addEventListener('click', e => { if(!S.sim) return; const s = e.target.closest('[data-simsw]'); if(s){ const r = REC.rows[+s.dataset.simsw]; r.off = !r.off; drawResep(); } });
+$('simAddB').addEventListener('click', e => { if(!S.sim || !e.target.closest('[data-simadd]')) return; const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, sat:null, amb:null, kat:'bahan', dirty:false, isNew:true, tmp:true }; REC.rows.push({ b:tid, g:null }); drawResep(); setTimeout(() => { const x = qs('#tbl [data-simtn="' + (REC.rows.length-1) + '"]'); if(x){ x.scrollIntoView({block:'center'}); x.focus(); } }, 30); });
+$('tbl').addEventListener('change', e => { if(!S.sim) return; const d = e.target.dataset; if(d.simbn === undefined) return; const ix = +d.simbn;
+  if(e.target.value === '__tmp'){ const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, sat:null, amb:null, kat:'bahan', dirty:false, isNew:true, tmp:true }; REC.rows[ix].b = tid; drawResep(); setTimeout(() => { const x = qs('#tbl [data-simtn="' + ix + '"]'); if(x) x.focus(); }, 30); }
+  else { REC.rows[ix].b = +e.target.value; drawResep(); } });
+$('tbl').addEventListener('input', e => { if(!S.sim) return; const t = e.target, d = t.dataset;
+  if(d.simg !== undefined){ REC.rows[+d.simg].g = t.value === '' ? null : (parseFloat(t.value) || 0)/k(); simRefresh(t); }
+  else if(d.simtn !== undefined){ MB[REC.rows[+d.simtn].b].n = t.value; }
+  else if(d.simth !== undefined){ MB[REC.rows[+d.simth].b].p = (parseFloat(t.value) || 0)/1000; simRefresh(t); } });
+$('pk').addEventListener('change', e => { if(!S.sim) return; const d = e.target.dataset; if(d.simpk === undefined) return; const x = REC.pack[+d.simpk];
+  if(e.target.value === '__tmp'){ Object.assign(x, { b:null, n:'', p:0, tmp:true }); drawResep(); setTimeout(() => { const n = qs('#pk [data-simpn="' + d.simpk + '"]'); if(n) n.focus(); }, 30); }
+  else { const m = MB[e.target.value]; Object.assign(x, { b:m ? String(m.id) : '', n:m ? m.n : '', p:m ? m.p : 0, tmp:false }); drawResep(); } });
+$('pk').addEventListener('input', e => { if(!S.sim) return; const t = e.target, d = t.dataset;
+  if(d.simpn !== undefined){ REC.pack[+d.simpn].n = t.value; }
+  else if(d.simpp !== undefined){ REC.pack[+d.simpp].p = parseFloat(t.value) || 0; simRefresh(t); }
+  else if(d.simpq !== undefined){ REC.pack[+d.simpq].q = Math.max(1, parseInt(t.value) || 1); simRefresh(t); } });
+$('pk').addEventListener('click', e => { if(!S.sim) return; const r = e.target.closest('[data-simprm]'); if(r){ REC.pack.splice(+r.dataset.simprm, 1); drawResep(); return; }
+  if(e.target.closest('[data-simpadd]')){ REC.pack.push({ n:'', p:0, u:'all', b:null, q:1, tmp:true }); drawResep(); setTimeout(() => { const n = qs('#pk [data-simpn="' + (REC.pack.length-1) + '"]'); if(n){ n.scrollIntoView({block:'center'}); n.focus(); } }, 30); } });
 function setJ(d){ const A = REC.anc, f = ancF(REC), n = Math.min(A.max*f, Math.max(A.min*f, S.jangkar + d*A.step*f)); if(n === S.jangkar) return; S.jangkar = n; drawResep(); }
 function hAct(a,i){ if(a==='jm'||a==='jp'){ setJ(a==='jm'?-1:1); return; }
   if(a==='pm'||a==='pp'){ const np = Math.min(90, Math.max(10, PROFIT + (a==='pp'?5:-5))); if(np === PROFIT) return; PROFIT = np; try{ localStorage.setItem('pos-profit-pct', String(np)); }catch(e){} drawResep(); return; }
@@ -6488,8 +6626,9 @@ $('resepM').addEventListener('contextmenu', e => { if(e.target.closest('[data-h]
 const inp = (sec,i,key,v,cls,step) => `<input class="${cls||''}" data-sec="${sec}" data-i="${i}" data-k="${key}" ${cls==='tl'?'type="text"':`type="number" min="0" inputmode="decimal" step="${step||1}"`} value="${escapeHtml(String(v))}">`;
 const rmb = (sec,i) => `<button type="button" class="rm" data-del="${sec}:${i}" aria-label="hapus">✕</button>`;
 const addBtn = (sec,t) => `<button type="button" class="secondary" data-add="${sec}" style="margin:2px 0 0">${t}</button>`;
-const PK = () => Object.values(MB).filter(m => m.kat === 'packaging');
-const pkRow = (x,i,multi,E) => `<div class="er" style="grid-template-columns:${multi?'1fr 58px 96px 34px':'1fr 70px 34px'}"><select data-sec="pack" data-i="${i}" data-k="b" aria-label="Packaging"><option value="">Pilih packaging…</option>${PK().map(m=>`<option value="${m.id}" ${String(x.b)===String(m.id)?'selected':''}>${escapeHtml(m.n)}</option>`).join('')}</select>${inp('pack',i,'q',x.q||1,'',1)}${multi?`<select data-sec="pack" data-i="${i}" data-k="u"><option value="all" ${x.u==='all'?'selected':''}>Semua ukuran</option>${E.hasil.map(y=>`<option value="${y.id}" ${x.u===y.id?'selected':''}>${escapeHtml(nameOf(y.id))}</option>`).join('')}</select>`:''}${rmb('pack',i)}</div>`;
+const PK = () => Object.values(MB).filter(m => m.kat === 'packaging' && !m.isNew);
+const pkNewRow = (x,i) => `<div class="mk-new"><div class="er" style="grid-template-columns:1fr 34px"><input class="tl" data-pnn="${i}" placeholder="Nama packaging baru" value="${escapeHtml(MB[x.b].n)}">${rmb('pack',i)}</div><div class="er" style="grid-template-columns:1fr 1fr"><div><div class="numlbl">Harga per pcs (Rp)</div><input class="plain" data-pnp="${i}" value="${MB[x.b].p || ''}"></div><div><div class="numlbl">Pcs per roti</div>${inp('pack',i,'q',x.q||1,'',1)}</div></div><div class="hint" style="margin:0">Terdaftar ke master packaging saat resep disimpan. Stok awal diisi nanti di tab Bahan.</div></div>`;
+const pkRow = (x,i,multi,E) => (x.b != null && MB[x.b] && MB[x.b].isNew) ? pkNewRow(x,i) : `<div class="er" style="grid-template-columns:${multi?'1fr 58px 96px 34px':'1fr 70px 34px'}"><select data-sec="pack" data-i="${i}" data-k="b" aria-label="Packaging"><option value="">Pilih packaging…</option>${PK().map(m=>`<option value="${m.id}" ${String(x.b)===String(m.id)?'selected':''}>${escapeHtml(m.n)}</option>`).join('')}<option value="__new">＋ Packaging baru…</option></select>${inp('pack',i,'q',x.q||1,'',1)}${multi?`<select data-sec="pack" data-i="${i}" data-k="u"><option value="all" ${x.u==='all'?'selected':''}>Semua ukuran</option>${E.hasil.map(y=>`<option value="${y.id}" ${x.u===y.id?'selected':''}>${escapeHtml(nameOf(y.id))}</option>`).join('')}</select>`:''}${rmb('pack',i)}</div>`;
 const hd = (cols,ls) => `<div class="er hd" style="grid-template-columns:${cols}">${ls.map(l=>`<span>${l}</span>`).join('')}<span></span></div>`;
 const F = (l,a,v,s) => `<div><div class="numlbl">${l}</div><input class="plain" type="number" min="0" inputmode="decimal" step="${s||1}" ${a} value="${v}"></div>`;
 const sepHtml = k => `<div class="sepE" data-item><button type="button" class="grip" data-grip="s${k}" aria-label="geser pembatas">⠿</button><span></span><button type="button" class="rm" data-sepx="${k}" aria-label="hapus pembatas">✕</button></div>`;
@@ -6498,28 +6637,33 @@ const stokable = E => menuItems.filter(it => !it.stok_induk && it.item_id !== E.
 function drawEditor(){
   const E = S.edit, multi = E.hasil.length > 1, u = ancU(E), used = E.rows.map(r=>r.b);
   const emTxt = i => pcsTxt(E.rows[i].b, E.rows[i].g);
+  const segRow = (seg, btn) => `<div class="segrow"><button type="button" class="notebtn${E.notes && E.notes[seg] ? ' has' : ''}" data-note="${seg}" aria-label="catatan bagian ini">📝</button>${btn}</div><textarea class="segta" data-segnote="${seg}" rows="2" placeholder="Catatan untuk bagian ini…" style="display:${E.notes && E.notes[seg] ? 'block' : 'none'}">${escapeHtml((E.notes || {})[seg] || '')}</textarea>`;
   const cpOpts = !E.resep_id && idxCache ? [...new Map(Object.values(idxCache).filter(x => x.item_utama_id !== E.item_id).map(x => [x.item_utama_id, x.item_utama_id])).values()].map(id => ({id, n:nameOf(id)})).sort((a,b) => a.n.localeCompare(b.n, 'id')) : [];
   $('editR').innerHTML = (cpOpts.length ? `<select id="cpSel" class="plain" style="text-align:left;font-family:inherit;margin:0 0 10px"><option value="">📋 Salin dari resep lain…</option>${cpOpts.map(o=>`<option value="${o.id}">${escapeHtml(o.n)}</option>`).join('')}</select>` : '') + `<div class="hint" style="margin:0 0 10px">Takaran untuk ${escapeHtml(baseLbl(E))}. Bahan lain ikut menyesuaikan saat produksi. Geser ⠿ untuk memindah baris; ⋯ untuk jadikan jangkar atau hapus.</div>` +
    edRows(E,(r,i)=>{ const m = M(r.b), opts = Object.values(MB).filter(x=>!x.isNew && x.kat!=='packaging' && (x.id===r.b || !used.includes(x.id)));
-     const row = `<div class="er" style="grid-template-columns:28px 1fr 104px 34px"><button type="button" class="grip" data-grip="${i}" aria-label="geser">⠿</button><div>${m.isNew ? `<input class="tl" data-nb="${i}" placeholder="Nama bahan baru" value="${escapeHtml(m.n)}">` : `<select data-i="${i}">${opts.map(x=>`<option value="${x.id}" ${x.id===r.b?'selected':''}>${escapeHtml(x.n)}</option>`).join('')}<option value="__new">＋ Bahan baru…</option></select><em id="pc${i}">${emTxt(i)}</em>`}</div><input type="number" min="0" inputmode="decimal" step="0.1" data-g="${i}" value="${r.g}"><button type="button" class="more" data-more="${i}" aria-label="menu bahan">⋯</button></div>`;
+     const swE = m.pcs && !m.isNew && m.sat && m.sat !== 'butir';
+     const gI = `<input type="number" min="0" inputmode="decimal" step="0.1" data-g="${i}" placeholder="gr" value="${r.g==null?'':r.g}"${E.warn&&r.g==null?' class="warn"':''}>`;
+     const gCell = swE ? `<div class="satcol"><div class="satin2"><input class="plain" inputmode="decimal" data-sat="${i}" placeholder="mis. 1/2" value="${r.g > 0 ? qtyU(r.g/m.pcs, m.sat).replace('<','') : ''}"><span>${m.sat}</span></div><div class="satin2 gr">${gI}<span>gr</span></div></div>` : gI;
+     const row = `<div class="er" style="grid-template-columns:28px 1fr 104px 34px"><button type="button" class="grip" data-grip="${i}" aria-label="geser">⠿</button><div>${m.isNew ? `<input class="tl" data-nb="${i}" placeholder="Nama bahan baru" value="${escapeHtml(m.n)}">` : `<select data-i="${i}">${opts.map(x=>`<option value="${x.id}" ${x.id===r.b?'selected':''}>${escapeHtml(x.n)}</option>`).join('')}<option value="__new">＋ Bahan baru…</option></select><em id="pc${i}" class="${swE ? 'swe' : ''}">${emTxt(i)}</em>${m.pcs && !swE ? `<div class="satin"><input class="plain" inputmode="decimal" data-sat="${i}" placeholder="mis. 1/2" value="${r.g > 0 ? qtyU(r.g/m.pcs, m.sat).replace('<','') : ''}"><span>${m.sat || 'butir'}</span></div>` : ''}`}</div>${gCell}<button type="button" class="more" data-more="${i}" aria-label="menu bahan">⋯</button></div>`;
      return i===E.anc.i ? `<div class="ancbox" data-item>${row}<div class="sub" style="margin:2px 0 6px 2px">Jangkar: stepper di resep mengatur jumlah ini, bahan lain ikut.</div><div class="three">${F('Min ('+u+')','data-a="min"',E.anc.min)}${F('Maks ('+u+')','data-a="max"',E.anc.max)}${F('Langkah ('+u+')','data-a="step"',E.anc.step)}</div></div>` : `<div data-item>${row}</div>`; }) +
-   `<button type="button" class="secondary" id="addB" style="margin:2px 0 0">+ Tambah bahan</button>${E.pemisah.length<3&&E.rows.length-1>E.pemisah.length?`<button type="button" class="secondary" data-addsep style="margin:6px 0 0">+ Pembatas (${E.pemisah.length}/3)</button>`:''}
+   `${segRow('bahan', '<button type="button" class="secondary" id="addB" style="margin:2px 0 0">+ Tambah bahan</button>')}${E.pemisah.length<3&&E.rows.length-1>E.pemisah.length?`<button type="button" class="secondary" data-addsep style="margin:6px 0 0">+ Pembatas (${E.pemisah.length}/3)</button>`:''}
    <div class="tr tot" style="border-radius:10px;margin-top:12px"><span>Total adonan</span><span id="edTot"></span></div>
    <label class="lb">Proofing (menit, info saja)</label>` +
-   E.proof.map((x,i)=>`<div class="er" style="grid-template-columns:1fr 84px 34px">${inp('proof',i,'n',x.n,'tl')}${inp('proof',i,'mnt',x.mnt)}${rmb('proof',i)}</div>`).join('') + addBtn('proof','+ Tambah proofing') +
+   E.proof.map((x,i)=>`<div class="er" style="grid-template-columns:1fr 84px 34px">${inp('proof',i,'n',x.n,'tl')}${inp('proof',i,'mnt',x.mnt)}${rmb('proof',i)}</div>`).join('') + segRow('proofing', addBtn('proof','+ Tambah proofing')) +
    `<label class="lb">Oven</label>` + hd('1fr 1fr 1fr 34px',['Atas °C','Bawah °C','Menit']) +
-   E.oven.map((x,i)=>`<div class="er" style="grid-template-columns:1fr 1fr 1fr 34px">${inp('oven',i,'atas',x.atas)}${inp('oven',i,'bawah',x.bawah)}${inp('oven',i,'mnt',x.mnt)}${rmb('oven',i)}</div>`).join('') + addBtn('oven','+ Tambah oven') +
+   E.oven.map((x,i)=>`<div class="er" style="grid-template-columns:1fr 1fr 1fr 34px">${inp('oven',i,'atas',x.atas)}${inp('oven',i,'bawah',x.bawah)}${inp('oven',i,'mnt',x.mnt)}${rmb('oven',i)}</div>`).join('') + segRow('oven', addBtn('oven','+ Tambah oven')) +
    `<label class="lb">Packaging (pcs per roti, stok ikut berkurang)</label>` +
-   E.pack.map((x,i)=>x.b != null ? pkRow(x,i,multi,E) : `<div class="er" style="grid-template-columns:${multi?'1fr 70px 96px 34px':'1fr 104px 34px'}">${inp('pack',i,'n',x.n,'tl')}${inp('pack',i,'p',x.p)}${multi?`<select data-sec="pack" data-i="${i}" data-k="u"><option value="all" ${x.u==='all'?'selected':''}>Semua ukuran</option>${E.hasil.map(y=>`<option value="${y.id}" ${x.u===y.id?'selected':''}>${escapeHtml(nameOf(y.id))}</option>`).join('')}</select>`:''}${rmb('pack',i)}</div>`).join('') + (PK().length ? '' : `<div class="hint">Belum ada packaging. Tambah dulu di Bahan: ☰ → + Packaging.</div>`) + addBtn('pack','+ Tambah packaging') +
+   E.pack.map((x,i)=>x.b != null ? pkRow(x,i,multi,E) : `<div class="er" style="grid-template-columns:${multi?'1fr 70px 96px 34px':'1fr 104px 34px'}">${inp('pack',i,'n',x.n,'tl')}${inp('pack',i,'p',x.p)}${multi?`<select data-sec="pack" data-i="${i}" data-k="u"><option value="all" ${x.u==='all'?'selected':''}>Semua ukuran</option>${E.hasil.map(y=>`<option value="${y.id}" ${x.u===y.id?'selected':''}>${escapeHtml(nameOf(y.id))}</option>`).join('')}</select>`:''}${rmb('pack',i)}</div>`).join('') + (PK().length ? '' : `<div class="hint">Belum ada packaging. Tambah dulu di Bahan: ☰ → + Packaging.</div>`) + segRow('packaging', addBtn('pack','+ Tambah packaging')) +
    `<div class="owner-only"><label class="lb">Bahan utama non-stok (harga bisa diedit)</label>
    <div class="two">${F('Waktu pengerjaan (menit)','data-r="kerja"',kerjaMnt(E))}<div style="align-self:end">${E.kerja==null?'<span class="sub">otomatis = total proofing</span>':'<button type="button" class="secondary" id="kAuto" style="margin:0;padding:11px 8px">↺ Otomatis</button>'}</div></div>
    <div class="hint">Bawaan = total waktu proofing (<span id="kProof"></span> mnt). Ketik angka sendiri kalau beda, biasanya proofing + 30–45 mnt. Ikut ukuran adonan; menentukan upah dan listrik AC. Gas dihitung dari total menit oven.</div>
    <div class="hint" style="margin-top:8px">Harga dan spesifikasi listrik, gas LPG, dan upah diatur di 🧂 Bahan → Biaya dasar (satu harga untuk semua resep).</div></div>
    <label class="lb">Hasil adonan (tiap ukuran)</label>` + hd('1fr 66px 62px 34px',['Item','Gramasi','Jumlah']) +
-   E.hasil.map((x,i)=>`<div class="er" style="grid-template-columns:1fr 66px 62px 34px"><div>${i===0?`<div style="font-size:14px;font-weight:600;padding-top:9px">${escapeHtml(nameOf(x.id))}</div>`:`<select data-sec="hasil" data-i="${i}" data-k="id">${[{item_id:x.id,nama:nameOf(x.id)}].concat(stokable(E)).map(it=>`<option value="${it.item_id}" ${it.item_id===x.id?'selected':''}>${escapeHtml(it.nama)}</option>`).join('')}</select>`}</div>${inp('hasil',i,'g',x.g)}${inp('hasil',i,'n',i===0?'':x.n)}${i===0?'<span></span>':rmb('hasil',i)}</div>`).join('') + (stokable(E).length ? addBtn('hasil','+ Tambah ukuran') : '') +
+   E.hasil.map((x,i)=>`<div class="er" style="grid-template-columns:1fr 66px 62px 34px"><div>${i===0?`<div style="font-size:14px;font-weight:600;padding-top:9px">${escapeHtml(nameOf(x.id))}</div>`:`<select data-sec="hasil" data-i="${i}" data-k="id">${[{item_id:x.id,nama:nameOf(x.id)}].concat(stokable(E)).map(it=>`<option value="${it.item_id}" ${it.item_id===x.id?'selected':''}>${escapeHtml(it.nama)}</option>`).join('')}</select>`}</div>${inp('hasil',i,'g',x.g)}${inp('hasil',i,'n',i===0?'':x.n)}${i===0?'<span></span>':rmb('hasil',i)}</div>`).join('') + segRow('hasil', stokable(E).length ? addBtn('hasil','+ Tambah ukuran') : '') +
    `<div class="hint">Jumlah baris pertama otomatis dari sisa adonan; ubah gramasi atau jumlahnya, yang lain mengikuti. Nilai bawaan, tetap bisa diubah tiap produksi.</div>
-   <div class="hpp owner-only"><div class="sub">HPP acuan (ukuran pertama)</div><strong id="edHpp"></strong></div>
+   <div class="hpp owner-only"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px"><div class="sub">HPP acuan (ukuran pertama)</div><div class="edbig" id="edHppBig" style="margin:0;text-align:right"></div></div><div id="edHppRows"></div><div id="edHppWarn"></div></div>
    <label class="lb">Catatan</label><textarea id="noteE" rows="3" placeholder="Tulis catatan resep…">${escapeHtml(E.note||'')}</textarea>`;
+  document.querySelectorAll('#editR [data-pnp]').forEach(e => makeFmt(e, true));
   updEd();
 }
 function updEd(skip){
@@ -6528,7 +6672,7 @@ function updEd(skip){
   if(n0 && skip !== n0) n0.value = E.hasil[0].g > 0 ? Math.max(0, Math.floor((tot-oth)/E.hasil[0].g+1e-9)) : 0;
   const kp = E.proof.reduce((s,x)=>s+x.mnt,0), kpe = $('kProof'); if(kpe) kpe.textContent = kp;
   if(E.kerja == null){ const ki = qs('#editR [data-r="kerja"]'); if(ki && document.activeElement !== ki) ki.value = kp; }
-  const hh = $('edHpp'); if(hh && COST && tot > 0){ const h = hppFull(E), nol = E.rows.filter(r => !(M(r.b).p > 0)).length; hh.textContent = rupiah(h.b+h.o+h.k) + ' / pcs (bahan ' + rupiah(h.b) + ' + waktu & energi ' + rupiah(h.o) + ' + packaging ' + rupiah(h.k) + ')' + (nol ? ' · ⚠ ' + nol + ' bahan belum ada harga, isi di Bahan' : ''); }
+  const hh = $('edHppBig'); if(hh && COST && tot > 0){ const h = hppFull(E), nol = E.rows.filter(r => !(M(r.b).p > 0)).length; hh.innerHTML = rupiah(h.b+h.o+h.k) + ' <small>/ pcs</small>'; $('edHppRows').innerHTML = `<div class="hr"><span>Bahan</span><b>${rupiah(h.b)}</b></div><div class="hr"><span>Waktu & energi</span><b>${rupiah(h.o)}</b></div><div class="hr"><span>Packaging</span><b>${rupiah(h.k)}</b></div>`; $('edHppWarn').innerHTML = nol ? `<div class="hwarn">⚠ ${nol} bahan belum ada harga, isi di Bahan</div>` : ''; }
 }
 const resetAnc = E => { const f = ancF(E), b = baseG(E)/f; E.anc.min = Math.max(1, Math.round(b*0.5)); E.anc.max = Math.round(b*1.5); E.anc.step = f > 1 ? 1 : 100; };
 function rmRow(i){ const E = S.edit; E.rows.splice(i,1); if(i === E.anc.i) E.anc.i = 0; else if(i < E.anc.i) E.anc.i--; E.pemisah = [...new Set(E.pemisah.map(p => i < p ? p-1 : p).filter(p => p >= 1 && p < E.rows.length))].sort((a,b)=>a-b); drawEditor(); }
@@ -6536,10 +6680,13 @@ $('editR').addEventListener('input', e => { const E = S.edit, t = e.target, d = 
   if(t.type === 'number' && parseFloat(t.value) < 0) t.value = 0;
   if(t.id === 'noteE'){ E.note = t.value; return; }
   if(d.nb !== undefined){ const bb = E.rows[+d.nb].b; MB[bb].n = t.value; const lb = qs('#editR [data-mpname="'+bb+'"]'); if(lb) lb.textContent = t.value || '(bahan baru)'; return; }
+  if(d.sat !== undefined){ const i = +d.sat, m = M(E.rows[i].b), q = parseFrac(t.value); if(!isNaN(q) && m.pcs){ E.rows[i].g = Math.round(q*m.pcs*10)/10; const gi = qs('#editR [data-g="' + i + '"]'); if(gi){ gi.value = E.rows[i].g; gi.classList.remove('warn'); } const pc = $('pc'+i); if(pc) pc.textContent = pcsTxt(E.rows[i].b, E.rows[i].g); updEd(); } return; }
+  if(d.pnn !== undefined){ MB[E.pack[+d.pnn].b].n = t.value; return; }
+  if(d.pnp !== undefined){ const pv = parseFloat(t.value) || 0; MB[E.pack[+d.pnp].b].p = pv; E.pack[+d.pnp].p = pv; updEd(); return; }
   const v = Math.max(0, parseFloat(t.value) || 0);
   if(d.sec === 'hasil' && d.k === 'n' && +d.i === 0){ const n = parseInt(t.value); if(n > 0){ const rem = totG(E.rows) - E.hasil.slice(1).reduce((s,x)=>s+x.g*x.n,0); E.hasil[0].g = Math.round(rem/n*10)/10; qs('#editR [data-sec="hasil"][data-i="0"][data-k="g"]').value = E.hasil[0].g; updEd(t); } }
   else if(d.sec){ E[d.sec][+d.i][d.k] = t.type === 'number' ? v : t.value; updEd(); }
-  else if(d.g !== undefined){ const i = +d.g; E.rows[i].g = v; const pc = $('pc'+i); if(pc) pc.textContent = pcsTxt(E.rows[i].b, v); updEd(); }
+  else if(d.g !== undefined){ const i = +d.g; E.rows[i].g = t.value === '' ? null : v; t.classList.remove('warn'); { const si = qs('#editR [data-sat="' + i + '"]'), mm = M(E.rows[i].b); if(si && document.activeElement !== si) si.value = v > 0 && mm.pcs ? qtyU(v/mm.pcs, mm.sat).replace('<','') : ''; } const pc = $('pc'+i); if(pc) pc.textContent = pcsTxt(E.rows[i].b, v); updEd(); }
   else if(d.c !== undefined){ COST[d.c] = v; updEd(); }
   else if(d.r !== undefined){ if(d.r === 'kerja' && !$('kAuto')) t.closest('.two').children[1].innerHTML = '<button type="button" class="secondary" id="kAuto" style="margin:0;padding:11px 8px">↺ Otomatis</button>'; E.kerja = v; updEd(); }
   else if(d.a !== undefined){ E.anc[d.a] = v; } });
@@ -6559,9 +6706,10 @@ $('editR').addEventListener('change', async e => { // salin resep lain ke resep 
 });
 $('editR').addEventListener('change', e => { const E = S.edit, t = e.target, d = t.dataset; if(!E) return;
   if(d.nb !== undefined) return;
+  if(d.sec === 'pack' && d.k === 'b' && t.tagName === 'SELECT'){ if(t.value === '__new'){ const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, amb:null, kat:'packaging', dirty:true, isNew:true }; Object.assign(E.pack[+d.i], { b:String(tid), n:'', p:0 }); drawEditor(); setTimeout(() => { const x = qs('#editR [data-pnn="' + d.i + '"]'); if(x){ x.scrollIntoView({block:'center'}); x.focus(); } }, 30); return; } const pm = MB[t.value]; if(pm){ E.pack[+d.i].p = pm.p; E.pack[+d.i].n = pm.n; } }
   if(d.sec){ if(t.tagName !== 'SELECT') return; const r = E[d.sec][+d.i], old = r[d.k]; r[d.k] = t.value; if(d.sec === 'hasil') E.pack.forEach(p => { if(p.u === old) p.u = t.value; }); drawEditor(); return; }
   if(d.i === undefined) return; const i = +d.i;
-  if(t.value === '__new'){ const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, amb:null, dirty:true, isNew:true }; E.rows[i].b = tid; drawEditor(); setTimeout(()=>{ const x = qs('#editR [data-nb]'); if(x) x.focus(); }, 30); }
+  if(t.value === '__new'){ const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, amb:null, dirty:true, isNew:true }; E.rows[i].b = tid; drawEditor(); setTimeout(()=>{ const x = qs('#editR [data-nb="' + i + '"]'); if(x){ x.scrollIntoView({block:'center'}); x.focus(); } }, 30); }
   else { E.rows[i].b = +t.value; if(i === E.anc.i) resetAnc(E); drawEditor(); } });
 $('editR').addEventListener('click', e => { const E = S.edit; if(!E) return; const t = e.target;
   const mo = t.closest('[data-more]'); if(mo){ openRowMenu(mo, +mo.dataset.more); return; }
@@ -6570,7 +6718,7 @@ $('editR').addEventListener('click', e => { const E = S.edit; if(!E) return; con
   if(t.id === 'kAuto'){ E.kerja = null; drawEditor(); return; }
   const del = t.closest('[data-del]'); if(del){ const [s,i] = del.dataset.del.split(':'), gone = E[s].splice(+i,1)[0]; if(s === 'hasil') E.pack.forEach(p => { if(p.u === gone.id) p.u = 'all'; }); drawEditor(); return; }
   const ad = t.closest('[data-add]'); if(ad){ const s = ad.dataset.add; E[s].push(s==='proof'?{n:'Proofing',mnt:0}:s==='oven'?{atas:180,bawah:180,mnt:0}:s==='pack'?{b:'',q:1,u:'all'}:{ id:(stokable(E)[0]||{}).item_id, g:30, n:0 }); drawEditor(); return; }
-  if(t.id === 'addB'){ const free = Object.values(MB).find(x=>!x.isNew && x.kat!=='packaging' && !E.rows.some(r=>r.b===x.id)); if(free){ E.rows.push({ b:free.id, g:0 }); } else { const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, amb:null, dirty:true, isNew:true }; E.rows.push({ b:tid, g:0 }); } drawEditor(); } });
+  if(t.id === 'addB'){ const free = Object.values(MB).find(x=>!x.isNew && x.kat!=='packaging' && !E.rows.some(r=>r.b===x.id)); if(free){ E.rows.push({ b:free.id, g:null }); } else { const tid = --tempId; MB[tid] = { id:null, tid, n:'', p:0, pcs:null, amb:null, dirty:true, isNew:true }; E.rows.push({ b:tid, g:null }); } drawEditor(); setTimeout(()=>{ const x = qs('#editR [data-g="' + (E.rows.length-1) + '"]'); if(x) x.scrollIntoView({block:'center', behavior:'smooth'}); }, 30); } });
 // menu ⋯ per baris + geser (grip)
 const rowMenu = $('rsRowMenu');
 function openRowMenu(btn,i){ const E = S.edit, r = btn.getBoundingClientRect();
@@ -6595,18 +6743,21 @@ function endDrag(ok){ if(!dg) return; const E = S && S.edit, d = dg; dg = null;
 document.addEventListener('pointerup', () => endDrag(true)); document.addEventListener('pointercancel', () => endDrag(false));
 
 // ---------- simpan resep (owner) ----------
-async function saveResep(){
+async function saveResep(force){
   const E = S.edit, btn = $('btnRsSave');
   if(!E.rows.length) return showToast('Resep butuh minimal 1 bahan.');
   if(E.rows.some(r => !M(r.b).n.trim())) return showToast('Ada bahan baru yang namanya masih kosong.');
   if(baseG(E) <= 0) return showToast('Takaran bahan jangkar harus lebih dari 0.');
   if(E.pack.some(x => x.b === '')) return showToast('Ada packaging yang belum dipilih.');
+  if(E.pack.some(x => x.b != null && MB[x.b] && MB[x.b].isNew && !MB[x.b].n.trim())) return showToast('Ada packaging baru yang namanya masih kosong.');
+  const emp = E.rows.filter(r => r.g == null).map(r => M(r.b).n.trim() || 'bahan baru');
+  if(emp.length && force !== true){ E.warn = true; drawEditor(); $('rsEmptyTxt').textContent = 'Gramasi kosong: ' + emp.join(', ') + '. Kalau disimpan tetap, bahan itu tercatat 0 gr di resep. Kamu yang menentukan: isi dulu, hapus barisnya, atau simpan apa adanya.'; open('rsEmptyM', () => close('rsEmptyM')); return; }
   btn.disabled = true; btn.textContent = 'Menyimpan…';
   try{
     const idOf = {}; // id sementara -> id server
     for(const m of Object.values(MB)){
-      const used = E.rows.some(r => r.b === (m.isNew ? m.tid : m.id));
-      if(m.isNew){ if(!used) continue; const res = await apiPost('save_bahan', { nama:m.n.trim(), harga_per_kg:Math.round(m.p*1000), berat_per_butir_dg:m.pcs ? Math.round(m.pcs*10) : null, client_bahan_id:(m.cid = m.cid || crypto.randomUUID()) }); idOf[m.tid] = res.id; }
+      const used = E.rows.some(r => r.b === (m.isNew ? m.tid : m.id)) || E.pack.some(x => x.b != null && String(x.b) === String(m.isNew ? m.tid : m.id));
+      if(m.isNew){ if(!used) continue; const res = await apiPost('save_bahan', { nama:m.n.trim(), harga_per_kg:Math.round(m.p*1000), berat_per_butir_dg:m.pcs ? Math.round(m.pcs*10) : null, kategori:m.kat === 'packaging' ? 'packaging' : 'bahan', client_bahan_id:(m.cid = m.cid || crypto.randomUUID()) }); idOf[m.tid] = res.id; }
       else if(m.dirty){ await apiPost('save_bahan', { id:m.id, nama:m.n, harga_per_kg:Math.round(m.p*1000), berat_per_butir_dg:m.pcs ? Math.round(m.pcs*10) : null, ambang_habis_dg:m.amb }); }
     }
     const real = b => idOf[b] || b;
@@ -6614,14 +6765,14 @@ async function saveResep(){
     const fa = (MB[E.rows[E.anc.i].b] || {}).pcs || 1;
     await apiPost('save_resep', { item_id:E.item_id, versi:E.versi, jangkar_bahan_id:real(E.rows[E.anc.i].b),
       jangkar_min_dg:Math.round(E.anc.min*fa*10), jangkar_max_dg:Math.round(E.anc.max*fa*10), jangkar_step_dg:Math.round(E.anc.step*fa*10),
-      kerja_mnt:E.kerja == null ? null : Math.round(E.kerja), proofing:E.proof, oven:E.oven, packaging:E.pack.map(x => x.b == null ? {n:x.n, p:x.p, u:x.u} : {b:+x.b, q:Math.max(1, Math.round(+x.q || 1)), u:x.u}), catatan:E.note || '', pemisah:E.pemisah,
+      kerja_mnt:E.kerja == null ? null : Math.round(E.kerja), proofing:E.proof, oven:E.oven, packaging:E.pack.map(x => x.b == null ? {n:x.n, p:x.p, u:x.u} : {b:real(+x.b), q:Math.max(1, Math.round(+x.q || 1)), u:x.u}), catatan:E.note || '', catatan_seg:E.notes || {}, pemisah:E.pemisah,
       bahan:E.rows.map(r=>({ bahan_id:real(r.b), qty_dg:Math.round(r.g*10) })), hasil:E.hasil.map(h=>({ item_id:h.id, gramasi_dg:Math.round(h.g*10), jumlah_bawaan:h.n||0 })) });
     idxCache = null; saveResepCache({ index:null }); showToast('Resep disimpan ✓');
     const itemId = E.item_id; S.edit = null; // muat ulang dari server supaya id & versi benar
     const [r, master, t] = await Promise.all([apiGet('get_resep',{item_id:itemId}), apiGet('get_bahan',{}), apiGet('get_tarif',{})]);
     saveResepItemCache(itemId, r); saveBahanCache(master||[]); saveTarifCache(t);
     mkMaster(master||[]); REC = fromServer(r);
-    COST = { upah:t.upah_bulan, pembagi:t.upah_pembagi, listrik:t.listrik_per_kwh, watt:t.daya_ac_watt, lpg:t.lpg_per_tabung, lpgKg:t.lpg_kg_per_tabung, gasKgJam:t.gas_kg_per_jam };
+    COST = costOf(t);
     S.jangkar = baseG(REC); resetH(); S.bk = null; drawResep();
     if(!$('resepM').classList.contains('rs-staff')) $('rsTitle').textContent = 'Resep ' + nameOf(REC.item_id);
   } catch(e){ showToast('Gagal simpan resep: ' + e.message); }
@@ -6669,9 +6820,44 @@ function animate(tg){
 }
 
 // ---------- tombol ----------
-$('btnRsEdit').onclick = () => { S.edit = clone(REC); S.bk = { MB:clone(MB), COST:clone(COST) }; S.snap = snapNow(); drawResep(); };
+$('btnRsEdit').onclick = () => { if(S.sim) simExit(); S.edit = clone(REC); S.bk = { MB:clone(MB), COST:clone(COST) }; S.snap = snapNow(); drawResep(); };
+let olhId = null, olhSaving = false;
+const olhSet = o => o.hasil_dg || o.komp.reduce((s, x) => s + x.qty_dg, 0);
+function olhCalc(){
+  const m = MB[olhId], o = m.olh, g = parseFloat($('olhG').value) || 0, fk = g*10/olhSet(o); let ok = g > 0;
+  const rows = o.komp.map(x => { const b = MB[x.bahan_id] || { n:'(dihapus)' }, used = Math.round(x.qty_dg*fk), low = b.opn && b.stok < used; if(low) ok = false;
+    return `<div class="tr e"><span>${escapeHtml(b.n)}${low ? ' <b style="color:var(--chili);font-size:12px">stok kurang</b>' : ''}</span><span>${f1(used/10)}</span></div>`; }).join('');
+  $('olhPrev').innerHTML = g > 0 ? `<label class="lb">Bahan untuk ${escapeHtml(m.n)} ini</label><div class="tbl"><div class="tr e th"><span>Bahan</span><span>Gramasi</span></div>${rows}<div class="tr e tot"><span>Jadi ${escapeHtml(m.n)}</span><span>${f1(g)}</span></div></div>` : '';
+  $('olhOk').disabled = !ok || olhSaving;
+}
+function openOlh(bid){
+  const m = MB[bid]; if(!m || !m.olh) return; olhId = bid; olhSaving = false;
+  const row = REC.rows.find(r => r.b == bid), need = row ? Math.round(row.g*k()*10)/10 : 0;
+  $('olhT').textContent = 'Cara bikin ' + m.n; $('olhNeed').textContent = need > 0 ? 'Resep ini butuh ' + f1(need) : '';
+  $('olhG').value = need > 0 ? need : olhSet(m.olh)/10; $('olhOk').textContent = 'Buat sekarang';
+  const st = (m.olh.langkah || '').split('\n').map(s => s.trim()).filter(Boolean);
+  $('olhSteps').innerHTML = st.length ? st.map(s => `<label><input type="checkbox"><span>${escapeHtml(s)}</span></label>`).join('') : '<div class="hint">Belum ada cara bikin. Isi lewat Bahan, buka bahan ini, bagian Olahan.</div>';
+  olhCalc(); open('rsOlhM', () => close('rsOlhM'));
+}
+$('tbl').addEventListener('click', e => { const c = e.target.closest('[data-olh]'); if(c) openOlh(c.dataset.olh); });
+$('olhG').addEventListener('input', olhCalc);
+$('olhX').onclick = () => kembaliLayar();
+$('olhOk').onclick = async () => {
+  if(olhSaving) return; const g = Math.round((parseFloat($('olhG').value) || 0)*10); if(g <= 0) return;
+  olhSaving = true; $('olhOk').disabled = true; $('olhOk').textContent = 'Menyimpan…';
+  try{
+    await apiPost('buat_olahan', { olahan_id:+olhId, hasil_dg:g, client_olahan_id:crypto.randomUUID() });
+    const nb = await apiGet('get_bahan', {}); saveBahanCache(nb || []); (nb || []).forEach(b => { if(MB[b.id]){ MB[b.id].stok = b.stok_dg; MB[b.id].opn = !!b.opname_at; } });
+    clearResepItemsCache(); olhSaving = false; showToast(MB[olhId].n + ' dibuat: ' + f1(g/10) + ' gr'); kembaliLayar(); drawResep();
+  }catch(e){ olhSaving = false; showToast(e.message || 'Gagal menyimpan'); $('olhOk').textContent = 'Buat sekarang'; olhCalc(); }
+};
+$('editR').addEventListener('change', e => { if(e.target.id === 'notePos' && S && S.edit) S.edit.notePos = e.target.value; });
+$('editR').addEventListener('click', e => { const b = e.target.closest('[data-note]'); if(!b || !S.edit) return; const ta = qs('#editR [data-segnote="' + b.dataset.note + '"]'); if(!ta) return; const open = ta.style.display === 'none'; ta.style.display = open ? 'block' : 'none'; if(open){ ta.focus(); ta.scrollIntoView({block:'center'}); } });
+$('editR').addEventListener('input', e => { const t = e.target; if(t.dataset.segnote === undefined || !S.edit) return; const E = S.edit; E.notes = E.notes || {}; E.notes[t.dataset.segnote] = t.value; const b = qs('#editR [data-note="' + t.dataset.segnote + '"]'); if(b) b.classList.toggle('has', !!t.value.trim()); });
 $('btnRsCancel').onclick = () => kembaliLayar();
-$('btnRsSave').onclick = saveResep;
+$('btnRsSave').onclick = () => saveResep();
+$('btnEmptyBack').onclick = () => { kembaliLayar(); setTimeout(() => { const x = qs('#editR .warn'); if(x){ x.scrollIntoView({block:'center'}); x.focus(); } }, 120); };
+$('btnEmptyForce').onclick = () => { kembaliLayar(); setTimeout(() => saveResep(true), 120); };
 // ---------- Layar jangan mati selama sheet Resep kebuka (Screen Wake Lock, 15 Okt 2026) ----------
 // Dilepas otomatis kalau 30 menit nggak disentuh (hemat baterai); sentuh lagi = nyala lagi. Gagal/nggak support = diam saja.
 let wl = null, wlTimer = 0;
@@ -6743,8 +6929,9 @@ const role = () => staffSession ? ((staffSession.is_owner === true || staffSessi
 const isOwner = () => role() === 'owner';
 const canSee = () => role() === 'owner' || role() === 'chef';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fc = dg => (dg/10).toLocaleString('id-ID', {maximumFractionDigits:1}) + ' gr';
-const f  = dg => (dg/10).toLocaleString('id-ID', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' gr';
+const kgTxt = dg => dg >= 10000 ? (dg/10000).toLocaleString('id-ID', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' Kg' : null;
+const fc = dg => kgTxt(dg) || (dg/10).toLocaleString('id-ID', {maximumFractionDigits:1}) + ' gr';
+const f  = dg => kgTxt(dg) || (dg/10).toLocaleString('id-ID', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' gr';
 const rp = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
 const rpp = n => 'Rp ' + (+n || 0).toLocaleString('id-ID', {maximumFractionDigits:2});
 const isPk = b => !!b && b.kat === 'packaging'; // packaging disimpan 1 pcs = 1 gr (10 dg); layar selalu pcs
@@ -6770,7 +6957,7 @@ const byId = id => B.find(b => !b.sep && String(b.id) === String(id));
 function fromServer(list){
   const out = [];
   list.forEach(x => {
-    out.push({id:x.id, nama:x.nama, butir:x.berat_per_butir_dg, harga:x.harga_per_kg || 0, stok:x.opname_at ? x.stok_dg : null, need:x.need_dg || null, prod:x.produksi_at || null, olh:x.olahan || null, rend:x.rendemen_pct || 100, amb:x.ambang_habis_dg || null, ht:x.harga_terakhir || null, pk:x.harga_input || null, kat:x.kategori || 'bahan'});
+    out.push({id:x.id, nama:x.nama, butir:x.berat_per_butir_dg, harga:x.harga_per_kg || 0, stok:x.opname_at ? x.stok_dg : null, need:x.need_dg || null, prod:x.produksi_at || null, olh:x.olahan || null, sat:x.satuan || null, rend:x.rendemen_pct || 100, amb:x.ambang_habis_dg || null, ht:x.harga_terakhir || null, pk:x.harga_input || null, kat:x.kategori || 'bahan'});
     if(x.pemisah_setelah) out.push({sep:1, id:'s' + x.id});
   });
   return out;
@@ -6790,6 +6977,8 @@ const TARIF_DEF = {
   upah:{ title:'Upah', f:[['upah_bulan','Upah per bulan (Rp)','1']] }
 };
 const nf = (v, d) => (+v || 0).toLocaleString('id-ID', {maximumFractionDigits: d == null ? 2 : d});
+const lainBln = l => l.jenis === 'aset' ? ((+l.harga || 0) / (+l.umur || 1)) : (+l.nominal || 0);
+const lainSub = l => (l.jenis === 'aset' ? 'penyusutan · ' : '') + '÷ ' + nf(T.upah_pembagi, 0) + ' = ' + rp(lainBln(l) / (T.upah_pembagi || 1)) + '/jam · ' + (l.basis === 'oven' ? 'jam oven' : 'jam kerja');
 function tarifHtml(noBahan){
   if(!isOwner() || !T) return '';
   const row = (g, nm, sub, val) => `<div class="brow" data-tarif="${g}" tabindex="0" role="button" style="cursor:pointer"><div style="flex:1;min-width:0"><div class="nm">${nm}</div><div class="sub">${sub}</div></div><div style="text-align:right"><div class="st">${val}</div></div></div>`;
@@ -6797,16 +6986,38 @@ function tarifHtml(noBahan){
     + row('listrik', 'Listrik', 'AC ' + nf(T.daya_ac_watt, 0) + ' W', rp(T.listrik_per_kwh) + '/kWh')
     + row('gas', 'Gas LPG', 'isi ' + nf(T.lpg_kg_per_tabung, 1) + ' kg · oven ' + nf(T.gas_kg_per_jam, 2) + ' kg/jam', rp(T.lpg_per_tabung) + '/tabung')
     + row('upah', 'Upah', '÷ ' + nf(T.upah_pembagi, 0) + ' = ' + rp(T.upah_bulan / (T.upah_pembagi || 1)) + '/jam', rp(T.upah_bulan) + '/bln')
+    + (T.lain || []).map((l, i) => row('lain:' + i, esc(l.nama), lainSub(l), rp(lainBln(l)) + '/bln')).join('')
+    + '<button type="button" class="secondary" data-tarif-add="1" style="margin:6px 0 0">+ Tambah biaya</button>'
     + (noBahan ? '' : '<div class="bsec">Bahan</div>');
 }
 function tarifHint(){
+  if(tg === 'lain'){ lainHint(); return; }
   const v = k => +((document.querySelector('#bhTarifBody [data-tk="' + k + '"]') || {}).value) || 0;
   $('bhTarifHint').textContent = tg === 'gas' ? (v('lpg_kg_per_tabung') > 0 ? 'Harga gas per kg = ' + rp(v('lpg_per_tabung') / v('lpg_kg_per_tabung')) : 'Isi tabung (kg) wajib diisi.')
     : tg === 'upah' ? 'Upah per jam = upah ÷ ' + nf(T.upah_pembagi, 0) + ' = ' + rp(v('upah_bulan') / (T.upah_pembagi || 1)) : '';
 }
+let lainI = -1;
+function lainVals(){ const g = id => $(id); return { nama:g('lnNama').value.trim(), jenis:g('lnJenis').value, nominal:+g('lnNom').value || 0, harga:+g('lnHarga').value || 0, umur:+g('lnUmur').value || 0, basis:g('lnBasis').value }; }
+function lainHint(){
+  const v = lainVals(); $('lnBln').style.display = v.jenis === 'bln' ? '' : 'none'; $('lnAset').style.display = v.jenis === 'aset' ? '' : 'none';
+  const bln = lainBln(v), jam = bln / (T.upah_pembagi || 1);
+  $('bhTarifHint').innerHTML = (v.jenis === 'aset' ? 'Penyusutan = harga beli ÷ umur pakai = ' + rp(bln) + '/bulan<br>' : '') + 'Per bulan ' + rp(bln) + ' ÷ ' + nf(T.upah_pembagi, 0) + ' jam (jam kerja standar sebulan, pembagi yang sama dengan Upah) = ' + rp(jam) + '/jam. Ikut ' + (v.basis === 'oven' ? 'total menit oven' : 'waktu pengerjaan') + ' tiap resep.';
+}
+function openLain(i){
+  if(!T || !isOwner()) return; tg = 'lain'; lainI = i; const l = i >= 0 ? T.lain[i] : { nama:'', jenis:'bln', nominal:'', harga:'', umur:'', basis:'kerja' }; dirty.bhTarifM = false; $('bhTarifTitle').textContent = i >= 0 ? 'Edit biaya' : 'Biaya baru';
+  $('bhTarifBody').innerHTML = `<label class="lb">Nama biaya</label><input class="bfi" id="lnNama" placeholder="mis. Sewa tempat" value="${esc(l.nama)}">
+    <label class="lb">Cara isi</label><select class="bfi" id="lnJenis"><option value="bln" ${l.jenis === 'bln' ? 'selected' : ''}>Nominal per bulan (sewa, internet…)</option><option value="aset" ${l.jenis === 'aset' ? 'selected' : ''}>Penyusutan aset (oven, mixer…)</option></select>
+    <div id="lnBln"><label class="lb">Nominal per bulan (Rp)</label><input class="bplain" id="lnNom" placeholder="mis. 2.500.000" value="${l.nominal || ''}"></div>
+    <div id="lnAset"><label class="lb">Harga beli (Rp)</label><input class="bplain" id="lnHarga" value="${l.harga || ''}"><label class="lb">Umur pakai (bulan)</label><input class="bplain" id="lnUmur" type="number" min="1" inputmode="numeric" value="${l.umur || ''}"></div>
+    <label class="lb">Dibagi ke</label><select class="bfi" id="lnBasis"><option value="kerja" ${l.basis !== 'oven' ? 'selected' : ''}>Jam kerja (ikut waktu pengerjaan resep)</option><option value="oven" ${l.basis === 'oven' ? 'selected' : ''}>Jam oven (ikut total menit oven resep)</option></select>
+    <div class="hint" id="bhTarifHint"></div>` + (i >= 0 ? '<button type="button" class="secondary" id="lnDel" style="margin-top:10px;color:var(--chili)">Hapus biaya ini</button>' : '');
+  makeFmt($('lnNom'), false); makeFmt($('lnHarga'), false); lainHint(); openM('bhTarifM', guarded('bhTarifM'));
+}
 function openTarif(g){
+  if(String(g).indexOf('lain:') === 0){ openLain(+String(g).slice(5)); return; }
   if(!T || !isOwner()) return; tg = g; const d = TARIF_DEF[g]; dirty.bhTarifM = false; $('bhTarifTitle').textContent = d.title;
   $('bhTarifBody').innerHTML = d.f.map(([k, l, st]) => `<label class="lb">${l}</label><input class="bplain" data-tk="${k}" type="number" min="0" step="${st}" inputmode="decimal" value="${T[k] == null ? '' : T[k]}">`).join('') + '<div class="hint" id="bhTarifHint"></div>';
+  document.querySelectorAll('#bhTarifBody [data-tk]').forEach(i => { const k = i.dataset.tk; if(k === 'listrik_per_kwh') makeFmt(i, true); else if(['daya_ac_watt','lpg_per_tabung','upah_bulan'].includes(k)) makeFmt(i, false); });
   tarifHint(); openM('bhTarifM', guarded('bhTarifM'));
 }
 function status(b){
@@ -6828,7 +7039,7 @@ function chip(){
 const pkgOf = b => { const p = b.pk; return p && p.h > 0 && p.b > 0 && (p.s === 'kg' || p.s === 'gr') ? p : null; };
 const hargaTxt = b => { if(isPk(b)) return pu(b, b.harga); const p = pkgOf(b); return p && p.s === 'gr' ? 'Rp ' + (b.harga / 1000).toLocaleString('id-ID', {maximumFractionDigits:2}) + '/gr' : rp(b.harga) + '/kg'; };
 function rowHtml(b, cls){
-  const s = status(b), bt = b.butir && b.stok != null ? '≈ ' + (Math.round(b.stok / b.butir * 2) / 2).toLocaleString('id-ID') + ' butir' : '';
+  const s = status(b), bt = b.butir && b.stok != null ? '≈ ' + (Math.round(b.stok / b.butir * 2) / 2).toLocaleString('id-ID') + ' ' + (b.sat || 'butir') : '';
   return `<div class="brow${cls||''}" data-k="${b.id}" ${reorder ? '' : `data-edit="${b.id}" tabindex="0" role="button" style="cursor:pointer"`}>
     ${reorder ? `<button type="button" class="grip" aria-label="Geser ${esc(b.nama)}">≡</button>` : ''}
     <div style="flex:1;min-width:0"><div class="nm">${esc(b.nama)}${b.olh ? ' <span class="bp bp-jade" style="margin:0 0 0 4px">olahan</span>' : ''}</div><div class="sub">${esc(tgl(b.prod))}${isOwner() ? ' · ' + hargaTxt(b) : ''}</div>${s ? `<span class="bp ${s.c}">${s.t}</span>` : ''}</div>
@@ -6891,14 +7102,24 @@ const endDrag = () => { if(!drag) return; drag.classList.remove('dragging'); dra
 LST.addEventListener('pointerup', endDrag); LST.addEventListener('pointercancel', endDrag);
 LST.addEventListener('click', e => {
   const rm = e.target.closest('[data-rm]'); if(rm){ B = B.filter(x => String(x.id) !== rm.dataset.rm); renderList(); return; }
+  if(e.target.closest('[data-tarif-add]') && !reorder){ openLain(-1); return; }
   const tf = e.target.closest('[data-tarif]'); if(tf && !reorder){ openTarif(tf.dataset.tarif); return; }
   const ed = e.target.closest('[data-edit]'); if(ed && !reorder) openItem(ed.dataset.edit);
 });
 LST.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.dataset && e.target.dataset.tarif && !reorder) openTarif(e.target.dataset.tarif); });
 $('bhTarifBody').addEventListener('input', () => { dirty.bhTarifM = true; tarifHint(); });
 $('bhTarifX').onclick = () => kembaliLayar();
+async function saveLainList(list, msg){
+  tarifSaving = true;
+  try{
+    await apiPost('save_tarif', { upah_bulan:Math.round(T.upah_bulan), upah_pembagi:T.upah_pembagi, listrik_per_kwh:T.listrik_per_kwh, daya_ac_watt:Math.round(T.daya_ac_watt), lpg_per_tabung:Math.round(T.lpg_per_tabung), lpg_kg_per_tabung:T.lpg_kg_per_tabung, gas_kg_per_jam:T.gas_kg_per_jam, lain:list });
+    T = Object.assign({}, T, { lain:list }); saveTarifCache(T); clearResepItemsCache(); dirty.bhTarifM = false; renderList(); showToast(msg); kembaliLayar();
+  } catch(e){ showToast('Gagal simpan: ' + e.message); } finally { tarifSaving = false; }
+}
+$('bhTarifBody').addEventListener('click', e => { if(e.target.id === 'lnDel' && !tarifSaving){ const l = (T.lain || []).slice(); l.splice(lainI, 1); saveLainList(l, 'Biaya dihapus'); } });
 $('bhTarifSave').onclick = async () => {
   if(tarifSaving || !T) return;
+  if(tg === 'lain'){ const v = lainVals(); if(!v.nama) return showToast('Isi nama biayanya dulu.'); if(!(lainBln(v) > 0)) return showToast('Isi nominalnya dulu.'); const l = (T.lain || []).slice(); if(lainI >= 0) l[lainI] = v; else l.push(v); saveLainList(l, 'Tersimpan'); return; }
   const n = Object.assign({}, T); let bad = false;
   document.querySelectorAll('#bhTarifBody [data-tk]').forEach(i => { const v = parseFloat(i.value); if(!(v >= 0)) bad = true; else n[i.dataset.tk] = v; });
   if(bad){ showToast('Isi semua angkanya dulu.'); return; }
@@ -6981,7 +7202,7 @@ function openItem(id, kat){
   $('bhStokL').textContent = (b ? (b.stok === null ? 'Stok awal' : 'Stok fisik (opname)') : 'Stok awal (opsional)') + (pkx ? ' (pcs)' : '');
   $('bhStok').value = ''; $('bhSel').textContent = ''; $('bhSel').className = 'hint';
   $('bhNama').value = b ? b.nama : ''; const pk = b ? pkgOf(b) : null; $('bhHarga').value = pkx ? (b ? +(b.harga / 1000).toFixed(2) : '') : pk ? pk.h : (b ? b.harga : ''); $('bhBerat').value = pk ? pk.b : 1; $('bhSat').value = pk ? pk.s : 'kg';
-  $('bhButir').value = b && b.butir ? b.butir / 10 : ''; setCust(!!(b && (b.butir || b.rend < 100))); $('bhAmbRow').style.display = 'none';
+  $('bhButir').value = b && b.butir ? b.butir / 10 : ''; $('bhSatuan').value = b && b.sat ? b.sat : 'butir'; setCust(!!(b && (b.butir || b.rend < 100))); $('bhAmbRow').style.display = 'none';
   $('bhAmb').value = b && b.amb ? b.amb / 10 : ''; $('bhRend').value = b && b.rend < 100 ? b.rend : '';
   $('bhHtxt').textContent = b ? hargaInfo(b) : '';
   paintInfo(b);
@@ -7000,7 +7221,7 @@ function openItem(id, kat){
   $('bhItemHist').style.display = b ? 'block' : 'none';
   $('bhBuat').style.display = b && b.olh ? 'block' : 'none';
   KL = b && b.olh ? b.olh.komp.map(k => ({bid:String(k.bahan_id), g:k.qty_dg / 10})) : [];
-  $('bhKompHasil').value = b && b.olh && b.olh.hasil_dg ? b.olh.hasil_dg / 10 : '';
+  $('bhKompHasil').value = b && b.olh && b.olh.hasil_dg ? b.olh.hasil_dg / 10 : ''; $('bhLangkah').value = b && b.olh && b.olh.langkah ? b.olh.langkah : '';
   renderKL(); setOlh(KL.length > 0);
   $('bhSaveItem').disabled = false; $('bhSaveItem').textContent = 'Simpan';
   openM('bhItemM', guarded('bhItemM'));
@@ -7029,13 +7250,13 @@ $('bhSaveItem').onclick = async () => {
     if(own){
       const berat = +$('bhBerat').value || 1, sat = $('bhSat').value, butir = $('bhButir').value ? Math.round(parseFloat($('bhButir').value) * 10) : null;
       const amb = $('bhAmb').value ? Math.round(parseFloat($('bhAmb').value) * 10) : null, rend = Math.min(100, Math.max(1, Math.round(parseFloat($('bhRend').value) || 100)));
-      const payload = {nama, harga_per_kg: Math.round((+$('bhHarga').value || 0) / (berat * (sat === 'kg' ? 1 : .001))), berat_per_butir_dg: butir, ambang_habis_dg: amb, rendemen_pct: rend, input_harga: Math.round(+$('bhHarga').value || 0), input_berat: berat, input_satuan: sat};
+      const payload = {nama, harga_per_kg: Math.round((+$('bhHarga').value || 0) / (berat * (sat === 'kg' ? 1 : .001))), berat_per_butir_dg: butir, satuan: butir ? $('bhSatuan').value : null, ambang_habis_dg: amb, rendemen_pct: rend, input_harga: Math.round(+$('bhHarga').value || 0), input_berat: berat, input_satuan: sat};
       if(curKat === 'packaging'){ payload.harga_per_kg = Math.round((+$('bhHarga').value || 0) * 1000); payload.berat_per_butir_dg = null; ['rendemen_pct', 'input_harga', 'input_berat', 'input_satuan'].forEach(k => delete payload[k]); }
       if(id) payload.id = +id; else { payload.client_bahan_id = cidBahan; payload.kategori = curKat; }
       const r = await apiPost('save_bahan', payload);
       if(!id){ id = String(r.id || r.bahan_id); cur = id; }
       const kl = KL.filter(l => l.bid && l.g > 0), hs = parseFloat($('bhKompHasil').value);
-      if(kl.length || hadOlh) await apiPost('save_olahan', {olahan_id: +id, komposisi: kl.map(l => ({bahan_id: +l.bid, qty_dg: Math.round(l.g * 10)})), hasil_dg: hs > 0 && kl.length ? Math.round(hs * 10) : null});
+      if(kl.length || hadOlh) await apiPost('save_olahan', {olahan_id: +id, komposisi: kl.map(l => ({bahan_id: +l.bid, qty_dg: Math.round(l.g * 10)})), hasil_dg: hs > 0 && kl.length ? Math.round(hs * 10) : null, langkah: $('bhLangkah').value.trim()});
     }
     if(v !== ''){ await apiPost('add_opname', {client_opname_id: cidOp, bahan_id: +id, fisik_dg: Math.max(0, curKat === 'packaging' ? Math.round(parseFloat(v)) * 10 : Math.round(parseFloat(v) * 10))}); }
     await load(true); clearResepItemsCache(); renderList(); dirty.bhItemM = false;
