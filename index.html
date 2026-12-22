@@ -2758,7 +2758,8 @@ function renderLtProfile(p){
   document.getElementById('ltTotalBelanja').textContent = rupiah(p.total_spend);
   document.getElementById('ltMenuList').innerHTML = p.items.length ? p.items.map(it=>{
     const pct = p.total_spend ? Math.round(it.total/p.total_spend*100) : 0;
-    return `<div class="lt-menu-wrap"><span class="name">${it.qty} x ${escapeHtml(it.name)}</span><span class="side"><b>${rupiah(it.total)}</b> (${pct}%)</span></div>`;
+    const hp = window.hampersPunyaPaket && window.hampersPunyaPaket(p.display_name, it.name); // paket hampers: ketuk = lihat isinya
+    return `<div class="lt-menu-wrap"${hp ? ` data-paket="${escapeHtml(it.name)}" role="button" style="cursor:pointer" onclick="hampersIsiProfil(this)"` : ''}><span class="name">${it.qty} x ${escapeHtml(it.name)}${hp ? ' ›' : ''}</span><span class="side"><b>${rupiah(it.total)}</b> (${pct}%)</span></div>`;
   }).join('') : `<div class="lt-menu-wrap"><span class="name">Belum ada order.</span></div>`;
   const avgM = p.orders_30d ? p.spend_30d/p.orders_30d : 0;
   const avgY = p.orders_365d ? p.spend_365d/p.orders_365d : 0;
@@ -5366,7 +5367,12 @@ function hampersRiwayatCardHtml(o){
         <button class="pay-toggle ${o.paid?'paid':''}" onclick="hampersTogglePaid('${o.hid}')">${o.paid?'✓ Lunas':'Belum Lunas'}</button>
       </div>
       <div class="items-list">${o.items_html}</div>
-      <div class="bottom-row"><span class="price">${rupiah(o.total)}</span><span class="prep-status">${o.prepared?'✅ Done':'Belum disiapkan'}</span></div>
+      <div class="bottom-row"><span class="price">${rupiah(o.total)}</span><span class="prep-status">
+          <button class="edit-icon-btn" onclick="event.stopPropagation(); hampersEdit('${o.hid}')" aria-label="Edit pesanan hampers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+          </button>
+          ${o.prepared?'✅ Done':'Belum disiapkan'}
+        </span></div>
     </div>`;
 }
 function renderRiwayatCards(list){
@@ -7918,6 +7924,16 @@ window.addEventListener('resize', closeIsi);
 document.addEventListener('visibilitychange', closeIsi);
 window.addEventListener('popstate', closeIsi);
 window.hampersCloseIsi = closeIsi;
+// Baris paket milik customer ini (pesanan terbaru yang dipakai kalau isi paketnya pernah berubah)
+const paketCustomer = (nama, label) => {
+  const k = String(nama || '').trim().toLowerCase();
+  const os = H.orders.filter(o => String(o.nama || '').trim().toLowerCase() === k).sort((a, b) => b.tgl.localeCompare(a.tgl));
+  for(const o of os){ const l = o.lines.find(x => x.label === label); if(l) return l; }
+  return null;
+};
+window.hampersPunyaPaket = (nama, label) => !!paketCustomer(nama, label);
+window.hampersIsiProfil = el => { const l = paketCustomer(ltCurrentNama, el.dataset.paket); if(l) showIsi(el, l, 'profil'); };
+window.hampersEdit = id => { const o = H.orders.find(x => x.id === id); if(o){ closeIsi(); openOrd(o); } else showToast('Pesanan hampers nggak ketemu, refresh dulu.'); };
 const dayOrders = iso => H.orders.filter(o => o.tgl === iso);
 window.hampersCount = iso => dayOrders(iso).filter(o => !o.done).length;
 window.hampersDayHtml = iso => {
