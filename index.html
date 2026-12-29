@@ -1034,6 +1034,11 @@ if(window.LATIHAN) (function(){
     <div id="hpBody"></div>
   </div></div>
 
+  <div class="modal-overlay hidden" id="hpDetM" onclick="if(event.target===this) kembaliLayar()"><div class="modal-sheet">
+    <div class="hp-sheet-h"><h3 id="hpDetT"></h3><button type="button" class="hp-x" onclick="kembaliLayar()" aria-label="Tutup">&times;</button></div>
+    <div id="hpDetB"></div>
+  </div></div>
+
   <div class="modal-overlay hidden" id="hpOrdM" onclick="if(event.target===this) kembaliLayar()"><div class="modal-sheet">
     <div class="hp-sheet-h"><h3 id="hpOrdT">Pesanan hampers</h3><button type="button" class="hp-x" onclick="kembaliLayar()" aria-label="Tutup">&times;</button></div>
     <p>Paket dari semua periode yang sedang berjalan.</p>
@@ -1059,7 +1064,7 @@ if(window.LATIHAN) (function(){
     <div class="hp-sheet-h"><h3 id="hpPkT">Paket baru</h3><button type="button" class="hp-x" onclick="kembaliLayar()" aria-label="Tutup">&times;</button></div>
     <p id="hpPkSub"></p>
     <div class="hp-fld"><label>Nama paket</label><input type="text" id="hpPkNama" maxlength="120" placeholder="Box Lebaran Kecil"></div>
-    <div class="hp-fld"><label>Harga (Rp)</label><input type="text" inputmode="numeric" id="hpPkHarga" placeholder="95000"></div>
+    <div class="hp-fld"><label>Harga (Rp)</label><input type="text" inputmode="numeric" id="hpPkHarga" placeholder="95.000"></div>
     <div class="hp-sec">Isi paket (dari menu)</div>
     <div id="hpPkIsi"></div>
     <div class="hp-picker">
@@ -1355,7 +1360,7 @@ if(window.LATIHAN) (function(){
       </div>
       <div class="field">
         <label class="field-label">Harga</label>
-        <input type="number" id="addMenuPrice" placeholder="mis. 15000">
+        <input type="text" id="addMenuPrice" placeholder="mis. 15.000">
       </div>
       <div class="field">
         <label class="field-label">Stok</label>
@@ -6545,6 +6550,7 @@ function drawResep(){
   const over = sisa < -1e-6;
   $('btnProduksi').disabled = over || pcsAll === 0 || S.saving || rsHold || !!S.sim;
   $('btnProduksi').textContent = S.sim ? 'Nonaktif saat simulasi' : over ? 'Melebihi adonan' : `Selesai Produksi · +${pcsAll} pcs`;
+  if(S.sim) document.querySelectorAll('[data-simth],[data-simpp]').forEach(e => makeFmt(e, true)); // titik ribuan harga sementara
 }
 // ---------- Simulasi HPP (owner): ubah di memori saja, nggak pernah disimpan ----------
 const simOpts = sel => Object.values(MB).filter(x => !x.isNew && x.kat !== 'packaging' && (x.id === sel || !REC.rows.some(r => r.b === x.id))).map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${escapeHtml(x.n)}</option>`).join('') + '<option value="__tmp">＋ Bahan sementara…</option>';
@@ -7635,7 +7641,7 @@ let hpOrigin = null; // tab asal kalau layar dibuka dari pill tab Order; Back/to
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function openHampers(origin){
   hpOrigin = origin || null;
-  tab = 'pesanan'; perF = 'all'; showPast = false;
+  tab = 'pesanan'; perF = ''; showPast = false; unfold.clear();
   render();
   openL('hpM', () => { $('hpM').classList.add('hidden'); const o = hpOrigin; hpOrigin = null; if(o) switchTab(o); });
   load(false);
@@ -7647,6 +7653,7 @@ function setTab(t){ tab = t; render(); }
 function render(){
   $('hpSeg').innerHTML = `<button type="button" class="${tab === 'pesanan' ? 'on' : ''}" data-t="pesanan">Pesanan</button><button type="button" class="${tab === 'paket' ? 'on' : ''}" data-t="paket">Paket</button>`;
   $('hpBody').innerHTML = tab === 'pesanan' ? renderPesanan() : renderPaket();
+  if(!$('hpDetM').classList.contains('hidden')) renderDet();
 }
 
 function persiapanBox(os){
@@ -7669,8 +7676,10 @@ function orderCard(o, inPrep){
 
 function renderPesanan(){
   let h = `<button type="button" class="hp-main" data-act="neworder">+ Pesanan hampers</button>`;
-  if(H.periode.length > 1) h += `<div class="hp-pills"><button type="button" class="hp-pill ${perF === 'all' ? 'on' : ''}" data-p="all">Semua</button>${H.periode.map(p => `<button type="button" class="hp-pill ${perF === p.id ? 'on' : ''}" data-p="${esc(p.id)}">${esc(p.nama)}</button>`).join('')}</div>`;
-  const list = H.orders.filter(o => perF === 'all' || o.lines.some(l => l.periode_id === perF));
+  const run = running();
+  if(!run.some(p => p.id === perF)) perF = run.length ? run[0].id : '';
+  if(run.length) h += `<div class="hp-pills">${run.map(p => `<button type="button" class="hp-pill ${perF === p.id ? 'on' : ''}" data-p="${esc(p.id)}">${esc(p.nama)}</button>`).join('')}</div>`;
+  const list = H.orders.filter(o => o.lines.some(l => l.periode_id === perF));
   if(!list.length) return h + `<div class="hp-empty">${hadData ? 'Belum ada pesanan hampers.' : 'Memuat…'}</div>`;
   const today = todayISO();
   const up = list.filter(o => o.tgl >= today), past = list.filter(o => o.tgl < today).reverse();
@@ -7686,16 +7695,34 @@ function renderPesanan(){
   return h;
 }
 
+const unfold = new Set();
+const ordersOf = p => H.orders.filter(o => o.lines.some(l => l.periode_id === p.id)).sort((a,b) => b.tgl.localeCompare(a.tgl));
+const histHtml = p => ordersOf(p).map(o => `<div class="hp-pk"><div class="r"><span>${esc(o.nama)}</span><b>${rupiah(o.lines.filter(l => l.periode_id === p.id).reduce((t,l) => t + l.harga * l.qty, 0))}</b></div><div class="isi">${esc(fmtTgl(o.tgl))} · ${o.lines.filter(l => l.periode_id === p.id).map(l => l.qty + '× ' + esc(l.label)).join(', ')}<br>${o.done ? 'Sudah disiapkan' : 'Belum disiapkan'}</div><div class="hp-act"><button type="button" class="pay-toggle ${o.paid ? 'paid' : ''}" data-act="paid" data-oid="${esc(o.id)}">${o.paid ? '✓ Lunas' : 'Belum Lunas'}</button></div></div>`).join('') || '<div class="hp-empty">Belum ada pembeli.</div>';
+const sumHtml = p => { const laku = new Map(); let tot = 0;
+  ordersOf(p).forEach(o => o.lines.filter(l => l.periode_id === p.id).forEach(l => { const k = l.label + '|' + l.harga, x = laku.get(k) || { n: l.label, h: l.harga, q: 0 }; x.q += l.qty; laku.set(k, x); tot += l.harga * l.qty; }));
+  return `<div class="hp-prep hp-sum2"><div class="l"><b>Penjualan</b><b>${rupiah(tot)}</b></div>${[...laku.values()].sort((a,b) => b.q - a.q).map(x => `<div class="l"><span>${esc(x.n)}<small>${x.q} × ${rupiah(x.h)}</small></span><span>${rupiah(x.q * x.h)}</span></div>`).join('')}</div>`; };
+// salin periode: semua tahun +1 (29 Feb -> 28 Feb)
+const nextYear = iso => iso ? (Number(iso.slice(0,4)) + 1) + iso.slice(4).replace('-02-29','-02-28') : '';
+const nextName = n => /\b20\d\d\b/.test(n) ? n.replace(/\b20\d\d\b/g, y => Number(y) + 1) : (n + ' (salinan)').slice(0,60);
+const pkList = (p, own, tap) => p.pakets.length ? p.pakets.map(k => `<div class="hp-pk" data-kid="${esc(k.id)}"${tap && own ? ' data-act="editpaket" role="button" tabindex="0"' : ''}><div class="r"><span>${esc(k.nama)}</span><b>${rupiah(k.harga)}</b></div><div class="isi">${esc(isiTxt(k))}</div>${own && !tap ? `<div class="hp-act"><button type="button" class="hp-btn" data-act="editpaket">Ubah</button></div>` : ''}</div>`).join('') : '<div class="hp-hint" style="margin:8px 0 0">Belum ada paket.</div>';
+let det = null; // isi kertas detail periode: {pid, s:'pk'|'by'}
+function renderDet(){
+  const p = det && H.periode.find(x => x.id === det.pid); if(!p) return;
+  $('hpDetT').textContent = (det.s === 'pk' ? 'Paket ' : 'Pembeli ') + p.nama;
+  $('hpDetB').dataset.pid = p.id;
+  $('hpDetB').innerHTML = det.s === 'pk' ? pkList(p, isOwnerH(), true) : histHtml(p);
+}
 function renderPaket(){
   const own = isOwnerH();
   let h = own ? `<button type="button" class="hp-main" data-act="newperiode">+ Periode baru</button>` : `<div class="hp-hint">Periode dan paket hanya bisa diubah owner.</div>`;
   if(!H.periode.length) return h + `<div class="hp-empty">${hadData ? 'Belum ada periode hampers.' : 'Memuat…'}</div>`;
-  h += H.periode.map(p => `<div class="hp-card hp-per" data-pid="${esc(p.id)}">
-    <div class="hp-top"><div><h4>${esc(p.nama)}</h4><div class="hp-meta">${p.buka || p.tutup ? 'PO ' + (p.buka ? esc(fmtTgl(p.buka)) : '…') + ' – ' + (p.tutup ? esc(fmtTgl(p.tutup)) : '…') : 'Tanpa tanggal'}</div></div><span class="hp-st ${p.closed ? 'x' : ''}">${p.closed ? 'Ditutup' : 'Berjalan'}</span></div>
-    ${p.pakets.length ? p.pakets.map(k => `<div class="hp-pk" data-kid="${esc(k.id)}"><div class="r"><span>${esc(k.nama)}</span><b>${rupiah(k.harga)}</b></div><div class="isi">${esc(isiTxt(k))}</div>${own ? `<div class="hp-act"><button type="button" class="hp-btn" data-act="editpaket">Ubah</button></div>` : ''}</div>`).join('') : '<div class="hp-hint" style="margin:8px 0 0">Belum ada paket.</div>'}
-    ${own ? `<div class="hp-foot"><button type="button" class="hp-btn soft" data-act="newpaket">+ Paket</button><button type="button" class="hp-btn" data-act="editperiode">Ubah periode</button><button type="button" class="hp-btn ${p.closed ? '' : 'danger'}" data-act="toggleclose">${p.closed ? 'Buka lagi' : 'Tutup periode'}</button></div>` : ''}
+  h += H.periode.slice().sort((a,b) => a.closed - b.closed).map(p => `<div class="hp-card hp-per ${p.closed && !unfold.has(p.id) ? 'fold' : ''}" data-pid="${esc(p.id)}">
+    <div class="hp-top" ${p.closed ? 'data-act="fold" role="button"' : ''}><div><h4>${p.closed ? (unfold.has(p.id) ? '▾ ' : '▸ ') : ''}${esc(p.nama)}</h4><div class="hp-meta">${p.buka || p.tutup ? 'PO ' + (p.buka ? esc(fmtTgl(p.buka)) : '…') + ' – ' + (p.tutup ? esc(fmtTgl(p.tutup)) : '…') : 'Tanpa tanggal'}</div></div><span class="hp-st ${p.closed ? 'x' : ''}">${p.closed ? 'Ditutup' : 'Berjalan'}</span></div>
+    ${p.closed ? sumHtml(p) + `<div class="hp-foot"><button type="button" class="hp-btn" data-act="sec" data-s="pk">Paket (${p.pakets.length})</button><button type="button" class="hp-btn" data-act="sec" data-s="by">Riwayat pembeli (${ordersOf(p).length})</button></div>` : ''}
+    ${!p.closed ? pkList(p, own, true) : ''}
+    ${own ? `<div class="hp-foot"><button type="button" class="hp-btn soft" data-act="newpaket">+ Paket</button><button type="button" class="hp-btn" data-act="editperiode">Ubah periode</button>${p.closed ? '<button type="button" class="hp-btn soft" data-act="copyper">Salin periode</button>' : ''}<button type="button" class="hp-btn ${p.closed ? '' : 'danger'}" data-act="toggleclose">${p.closed ? 'Buka lagi' : 'Tutup periode'}</button></div>` : ''}
   </div>`).join('');
-  if(own) h += `<div class="hp-hint">Periode yang ditutup tidak muncul saat input pesanan baru, tapi pesanannya tetap terlihat di tab Pesanan.</div>`;
+  if(own) h += `<div class="hp-hint">Periode yang ditutup tidak muncul saat input pesanan baru. Ringkasan dan pembelinya ada di dalam periode itu.</div>`;
   return h;
 }
 
@@ -7706,22 +7733,27 @@ function arm(btn, label, fn){
   btn._t = setTimeout(() => { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; }, 3000);
 }
 
-$('hpBody').addEventListener('click', e => {
+const hpClick = e => {
   const pill = e.target.closest('.hp-pill'); if(pill){ perF = pill.dataset.p; render(); return; }
   const b = e.target.closest('[data-act]'); if(!b) return;
   const card = b.closest('[data-oid]'), per = b.closest('[data-pid]'), pk = b.closest('[data-kid]');
   switch(b.dataset.act){
     case 'neworder': openOrd(null); break;
+    case 'paid': window.hampersTogglePaid(b.dataset.oid); break;
+    case 'fold': unfold.has(per.dataset.pid) ? unfold.delete(per.dataset.pid) : unfold.add(per.dataset.pid); render(); break;
     case 'past': showPast = !showPast; render(); break;
     case 'edit': openOrd(H.orders.find(o => o.id === card.dataset.oid)); break;
     case 'del': arm(b, 'Yakin hapus?', () => delOrder(card.dataset.oid)); break;
     case 'newperiode': openPer(null); break;
+    case 'sec': det = { pid: per.dataset.pid, s: b.dataset.s }; renderDet(); openL('hpDetM'); break;
+    case 'copyper': openPer(null, H.periode.find(p => p.id === per.dataset.pid)); break;
     case 'editperiode': openPer(H.periode.find(p => p.id === per.dataset.pid)); break;
     case 'toggleclose': { const p = H.periode.find(x => x.id === per.dataset.pid); arm(b, p.closed ? 'Yakin buka lagi?' : 'Yakin tutup?', () => togglePer(p)); break; }
     case 'newpaket': openPk(null, per.dataset.pid); break;
     case 'editpaket': { const p = H.periode.find(x => x.id === per.dataset.pid); openPk(p.pakets.find(k => k.id === pk.dataset.kid), p.id); break; }
   }
-});
+};
+['hpBody','hpDetB'].forEach(i => $(i).addEventListener('click', hpClick));
 $('hpSeg').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if(b) setTab(b.dataset.t); });
 $('hpSync').addEventListener('click', () => load(false));
 
@@ -7737,14 +7769,32 @@ async function togglePer(p){
 }
 
 // ---------- sheet periode ----------
-let editPer = null;
-function openPer(p){
-  editPer = p || null;
+let editPer = null, copyFrom = null;
+function openPer(p, src){
+  editPer = p || null; copyFrom = src || null; copyState = null;
   $('hpPerT').textContent = p ? 'Ubah periode' : 'Periode baru';
   $('hpPerNama').value = p ? p.nama : '';
   $('hpPerBuka').value = p ? p.buka : todayISO();                // baru: PO buka = hari ini
   $('hpPerTutup').value = p ? p.tutup : addDays(todayISO(), 7);  // baru: PO tutup = hari ini + 7
+  if(src){ $('hpPerT').textContent = 'Salin periode'; $('hpPerNama').value = nextName(src.nama); $('hpPerBuka').value = nextYear(src.buka); $('hpPerTutup').value = nextYear(src.tutup); }
   openL('hpPerM');
+}
+$('hpPerBuka').addEventListener('change', () => { const b = $('hpPerBuka').value, t = $('hpPerTutup'); if(t.value && b > t.value) t.value = ''; });
+// salin periode: kalau putus di tengah, tekan Simpan lagi -> lanjut, tidak dobel
+let copyState = null; // {src, before:Set id periode sebelum disalin}
+async function copyPer(nama){
+  if(window.LATIHAN){ kembaliLayar(); showToast('Mode Latihan: salin periode tidak disimpan'); return; }
+  if(!copyState || copyState.src !== copyFrom) copyState = { src: copyFrom, before: new Set(H.periode.map(p => p.id)) };
+  const fresh = async () => (await apiGet('get_hampers', {}, { silent: true })).periode || [];
+  const find = list => list.find(p => !copyState.before.has(p.id));
+  let t = find(await fresh());
+  await apiPost('save_hampers_periode', { id: t ? t.id : '', nama, buka: $('hpPerBuka').value, tutup: $('hpPerTutup').value });
+  t = find(await fresh()); if(!t) throw new Error('periode baru tidak ketemu');
+  const have = new Set(t.pakets.map(k => k.nama + '|' + k.harga));
+  for(const k of copyFrom.pakets){
+    if(!have.has(k.nama + '|' + k.harga)) await apiPost('save_hampers_paket', { id: '', periode_id: t.id, nama: k.nama, harga: k.harga, isi: k.isi });
+  }
+  copyState = null; await load(true); render(); kembaliLayar(); showToast('Periode disalin');
 }
 $('hpPerSave').addEventListener('click', async () => {
   if(saving) return;
@@ -7752,6 +7802,7 @@ $('hpPerSave').addEventListener('click', async () => {
   if($('hpPerBuka').value && $('hpPerTutup').value && $('hpPerTutup').value < $('hpPerBuka').value){ showToast('PO tutup tidak boleh lebih awal dari PO buka.'); return; }
   saving = true; $('hpPerSave').disabled = true;
   try{
+    if(copyFrom){ await copyPer(nama); return; }
     await apiPost('save_hampers_periode', { id: editPer ? editPer.id : '', nama, buka: $('hpPerBuka').value, tutup: $('hpPerTutup').value });
     await load(true); render(); kembaliLayar(); showToast('Periode tersimpan');
   } catch(e){ showToast('Gagal simpan: ' + e.message); }
@@ -7759,21 +7810,23 @@ $('hpPerSave').addEventListener('click', async () => {
 });
 
 // ---------- sheet paket ----------
+const normN = n => String(n).trim().toLowerCase().replace(/\s+/g, ' ');
 let pk = null; // {id, periode_id, isi:[{item_id,nama,qty}]}
 function openPk(k, periodeId){
-  pk = { id: k ? k.id : '', periode_id: periodeId, isi: k ? k.isi.map(x => Object.assign({}, x)) : [] };
+  pk = { id: k ? k.id : '', periode_id: periodeId, isi: [] };
+  (k ? k.isi : []).forEach(x => { const d = pk.isi.find(y => normN(y.nama) === normN(x.nama)); if(d){ d.qty += x.qty; d.item_id = d.item_id || x.item_id; } else pk.isi.push(Object.assign({}, x)); });
   $('hpPkT').textContent = k ? 'Ubah paket' : 'Paket baru';
   $('hpPkSub').innerHTML = 'Masuk ke periode <b>' + esc(perName(periodeId)) + '</b>.';
   $('hpPkNama').value = k ? k.nama : ''; $('hpPkHarga').value = k ? String(k.harga) : ''; $('hpPkQ').value = '';
   $('hpPkDel').style.display = k ? '' : 'none';
-  renderPk(); openL('hpPkM');
+  $('hpPkM').querySelector('.modal-sheet').classList.remove('kb'); renderPk(); openL('hpPkM');
 }
 function renderPk(){
   $('hpPkIsi').innerHTML = pk.isi.length ? pk.isi.map((x, i) => `<div class="hp-isirow"><div>${esc(x.nama)}${x.item_id ? '' : '<small>belum terhubung ke menu</small>'}</div><div class="hp-stp"><button type="button" data-i="${i}" data-d="-1">&minus;</button><span>${x.qty}</span><button type="button" data-i="${i}" data-d="1">+</button></div></div>`).join('') : '<div class="hp-hint" style="margin:0 0 6px">Belum ada isi. Pilih item menu di bawah.</div>';
   const q = $('hpPkQ').value.trim().toLowerCase();
   const seen = new Set(), items = [];
-  (typeof menuItems !== 'undefined' ? menuItems : []).forEach(m => { const k = m.item_id || m.nama; if(!seen.has(k) && (!q || String(m.nama).toLowerCase().includes(q))){ seen.add(k); items.push(m); } });
-  $('hpPkChips').innerHTML = items.slice(0, 40).map(m => { const on = pk.isi.some(x => x.item_id ? x.item_id === m.item_id : x.nama === m.nama); return `<span class="${on ? 'off' : ''}" data-id="${esc(m.item_id || '')}" data-n="${esc(m.nama)}">${on ? '✓ ' : '+ '}${esc(m.nama)}</span>`; }).join('') || '<div class="hp-hint" style="margin:0">Item nggak ketemu.</div>';
+  (typeof menuItems !== 'undefined' ? menuItems : []).forEach(m => { const k = normN(m.nama); if(!seen.has(k) && (!q || String(m.nama).toLowerCase().includes(q))){ seen.add(k); items.push(m); } });
+  $('hpPkChips').innerHTML = items.slice(0, 40).map(m => { const on = pk.isi.some(x => normN(x.nama) === normN(m.nama)); return `<span class="${on ? 'off' : ''}" data-id="${esc(m.item_id || '')}" data-n="${esc(m.nama)}">${on ? '✓ ' : '+ '}${esc(m.nama)}</span>`; }).join('') || '<div class="hp-hint" style="margin:0">Item nggak ketemu.</div>';
 }
 $('hpPkIsi').addEventListener('click', e => {
   const b = e.target.closest('button[data-i]'); if(!b) return;
@@ -7784,10 +7837,13 @@ $('hpPkIsi').addEventListener('click', e => {
 $('hpPkChips').addEventListener('click', e => {
   const s = e.target.closest('span[data-n]'); if(!s) return;
   const id = s.dataset.id, n = s.dataset.n;
-  if(!pk.isi.some(x => id ? x.item_id === id : x.nama === n)) pk.isi.push({ item_id: id || null, nama: n, qty: 1 });
+  if(!pk.isi.some(x => normN(x.nama) === normN(n))) pk.isi.push({ item_id: id || null, nama: n, qty: 1 });
   renderPk();
 });
 $('hpPkQ').addEventListener('input', renderPk);
+const pkSheet = $('hpPkM').querySelector('.modal-sheet');
+$('hpPkQ').addEventListener('focus', () => { if(!matchMedia('(pointer: coarse)').matches) return; pkSheet.classList.add('kb'); setTimeout(() => { const t = $('hpPkIsi').previousElementSibling; pkSheet.scrollTo({ top: pkSheet.scrollTop + t.getBoundingClientRect().top - pkSheet.getBoundingClientRect().top - 8, behavior: 'smooth' }); }, 320); });
+['hpPkNama','hpPkHarga'].forEach(i => $(i).addEventListener('focus', () => pkSheet.classList.remove('kb')));
 $('hpPkQ').addEventListener('focus', renderPk); // menu baru (habis "Tambah menu dulu") ikut muncul
 $('hpPkAddMenu').addEventListener('click', () => { if(typeof openAddMenuModal === 'function') openAddMenuModal(); });
 $('hpPkSave').addEventListener('click', async () => {
@@ -8176,6 +8232,29 @@ window.hampersState = () => ({ H, tab, perF }); // dipakai tes headless
     judul.forEach(j=>{ const k=TOPIK.findIndex(t=>t[0]===j); sheet.insertAdjacentHTML('beforeend','<div style="border-top:1px solid var(--border);padding:11px 0;display:flex;justify-content:space-between;align-items:center"><b>'+(++no)+'. '+j+'</b><button class="field-toggle-pill" onclick="mulaiTur('+k+')">Coba</button></div>'); });
   });
   bukaPanduan();
+})();
+</script>
+<style>.modal-sheet.kb{padding-bottom:60vh!important}.hp-per.fold>:not(.hp-top){display:none!important}
+#discountValue{text-align:center!important;padding-left:36px!important;padding-right:36px!important}
+.hp-per .hp-sum2{margin:10px 0}.hp-sum2 .l b{font-size:14px;margin:0}.hp-sum2 .l b:last-child{font-family:'IBM Plex Mono',monospace}.hp-per .hp-sum2 .l{align-items:flex-start;gap:12px}.hp-per .hp-sum2 .l>:last-child{text-align:right;white-space:nowrap}.hp-sum2 small{display:block;font-size:12px;color:var(--ink-soft)}
+.hp-per .hp-foot{margin:10px 0 12px}.hp-per .hp-foot:last-child{margin-bottom:0}
+.hp-per .hp-sum2{padding:4px 14px}.hp-per .hp-sum2 .l{padding:9px 0;border-top:1px solid #cfdcd5;align-items:center}.hp-per .hp-sum2 .l:first-child{border-top:0;padding:11px 0}.hp-per .hp-sum2 .l:nth-child(2){border-top:2px solid var(--jade-dark)}
+.hp-sum2 .l:first-child b:last-child{font-size:18px}.hp-sum2 .l:not(:first-child)>span:first-child{font-weight:700}.hp-sum2 small{font-weight:400;margin-top:1px}
+.hp-pk[data-act]{cursor:pointer;padding-right:18px;position:relative}.hp-pk[data-act]::after{content:'›';position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:22px;color:var(--ink-soft)}
+.hp-per .hp-sum2{background:var(--bg);border-color:#F1D8D8}.hp-per .hp-sum2 .l{border-top-color:#F1D8D8}.hp-per .hp-sum2 .l:nth-child(2){border-top-color:var(--pink-deep)}</style>
+<script>
+['addMenuPrice','hpPkHarga'].forEach(function(id){ makeFmt(document.getElementById(id), false); });
+makeFmt(document.getElementById('discountValue'), true);
+(function(){
+  var el=document.getElementById('saldoTopupAmount'), d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+  function fmt(v){ v=String(v==null?'':v); var n=v.replace(/\D/g,''); return (v.trim().charAt(0)==='-'?'-':'')+(n?Number(n).toLocaleString('id-ID'):''); }
+  el.type='text'; el.setAttribute('inputmode','numeric'); el.removeAttribute('step');
+  Object.defineProperty(el,'value',{configurable:true, get:function(){ return d.get.call(el).replace(/\./g,''); }, set:function(v){ d.set.call(el,fmt(v)); }});
+  el.addEventListener('input',function(){ d.set.call(el,fmt(d.get.call(el))); });
+  var b=document.createElement('button'); b.type='button'; b.textContent='±'; b.setAttribute('aria-label','Ganti plus/minus'); b.className='secondary'; b.style.cssText='width:auto;margin:0 0 6px;padding:6px 16px';
+  b.onclick=function(){ var v=d.get.call(el); d.set.call(el, v.charAt(0)==='-'?v.slice(1):'-'+v); el.dispatchEvent(new Event('input',{bubbles:true})); };
+  var row=document.createElement('div'); row.style.cssText='display:flex;gap:8px;align-items:stretch;margin-bottom:8px'; el.parentNode.insertBefore(row,el); row.appendChild(b); row.appendChild(el);
+  b.style.cssText='flex:none;width:48px;margin:0;padding:0'; el.style.cssText+=';flex:1;min-width:0;margin:0';
 })();
 </script>
 </body>
