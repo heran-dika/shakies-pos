@@ -4661,6 +4661,12 @@ async function openWaParseSheet(){
     document.getElementById('waParseBody').innerHTML = '<div class="scl-empty">Clipboard kosong — copy dulu teks order dari WhatsApp, baru pencet tombol ini lagi.</div>';
     return;
   }
+  // Pesan dari link page Hampers -> langsung ke form pesanan hampers (form itu sendiri jadi preview-nya).
+  if(/pesan hampers/i.test(text) && window.hampersFromWa){
+    tutupSemuaLayar(closeWaParseSheet);
+    setTimeout(() => window.hampersFromWa(text), 250); // tunggu history.go() selesai sebelum pushLayar lagi
+    return;
+  }
   waParseResult = matchParsedItems(parseWaOrderText(text));
   renderWaParsePreview();
 }
@@ -7891,6 +7897,58 @@ function openOrd(o){
   if($('hpM').classList.contains('hidden')) load(true); // dibuka dari tab Order: segarkan paket di belakang
 }
 window.openHampersOrder = () => openOrd(null);
+// ---------- Auto Fill Form: pesan WhatsApp dari hampers.html -> isi form pesanan hampers ----------
+const BLN = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
+// Terima 2027-02-15, 15/2, 15-02-2027, 15 Feb, 15 februari 2027. Nggak kebaca -> '' (wajib diisi manual, jangan nebak).
+function waTgl(s){
+  let y, m, d, x;
+  if((x = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))){ y = +x[1]; m = +x[2]; d = +x[3]; }
+  else if((x = s.match(/\b(\d{1,2})\s*[\/.-]\s*(\d{1,2})(?:\s*[\/.-]\s*(\d{4}|\d{2}))?\b/))){ d = +x[1]; m = +x[2]; y = x[3] ? +x[3] : 0; }
+  else if((x = s.match(/\b(\d{1,2})\s*(jan|feb|mar|apr|mei|may|jun|jul|agu|agt|aug|sep|okt|oct|nov|des|dec)[a-z]*\.?\s*(\d{4})?/i))){
+    const k = x[2].toLowerCase(); d = +x[1]; y = x[3] ? +x[3] : 0;
+    m = BLN.indexOf(({ may: 'mei', agt: 'agu', aug: 'agu', oct: 'okt', dec: 'des' })[k] || k) + 1;
+  } else return '';
+  const today = todayISO();
+  const iso = yy => yy + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  if(y && y < 100) y += 2000;
+  if(!y){ y = +today.slice(0, 4); if(iso(y) < today) y++; }
+  const t = new Date(iso(y) + 'T00:00:00Z');
+  return !isNaN(t) && t.toISOString().slice(0, 10) === iso(y) ? iso(y) : '';
+}
+window.hampersFromWa = async text => {
+  await load(true); // paket & harga terbaru; gagal/offline -> pakai cache
+  if(!runningPaketCount()){ openOrd(null); return; } // openOrd yang nampilin pesan "belum ada paket"
+  const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const field = label => { const x = text.match(new RegExp('^[ \\t]*' + label + '[ \\t]*:[ \\t]*(.*)$', 'im')); return x ? x[1].trim() : ''; };
+  const qty = {}, miss = [];
+  let per = null; // baris nama periode di pesan -> paket bernama sama dicari di periode itu dulu
+  text.split(/\r?\n/).forEach(raw => {
+    const line = raw.trim();
+    const head = running().find(p => norm(p.nama) === norm(line));
+    if(head){ per = head; return; }
+    const x = line.match(/^(\d+)\s*[x×]\s*(.+)$/i); if(!x) return;
+    const find = p => p.pakets.find(k => norm(k.nama) === norm(x[2]));
+    const k = (per && find(per)) || running().map(find).find(Boolean);
+    if(k) qty[k.id] = (qty[k.id] || 0) + Number(x[1]); else miss.push(x[1] + ' x ' + x[2]);
+  });
+  openOrd(null);
+  if(!ord) return;
+  ord.qty = qty; ord.per = 'all'; ord.tglTouched = true;
+  const tgl = waTgl(field('Tanggal kirim'));
+  $('hpOrdNama').value = field('Nama').slice(0, 80);
+  $('hpOrdTgl').value = tgl;
+  $('hpOrdNote').value = [field('Alamat'), miss.length ? 'BELUM MASUK: ' + miss.join(', ') : ''].filter(Boolean).join(' | ').slice(0, 500);
+  renderOrd();
+  let total = 0;
+  running().forEach(p => p.pakets.forEach(k => { total += k.harga * (qty[k.id] || 0); }));
+  const waTotal = Number(field('Total').replace(/\D/g, '')) || 0;
+  const warn = [];
+  if(miss.length) warn.push(miss.length + ' paket nggak ketemu (lihat Catatan)');
+  if(waTotal && waTotal !== total) warn.push('total beda dari chat (' + rupiah(waTotal) + ')');
+  if(!tgl) warn.push('isi Tanggal kirim');
+  if(!$('hpOrdNama').value) warn.push('isi Nama');
+  showToast(warn.length ? 'Cek dulu: ' + warn.join(', ') : 'Terisi dari WhatsApp, cek lalu Simpan');
+};
 // tanggal kirim bawaan = PO tutup periode (kalau terisi dan belum lewat). Banyak periode berjalan + filter "Semua" -> PO tutup terdekat.
 function defaultTgl(perId){
   const t = todayISO();
