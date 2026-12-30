@@ -58,6 +58,8 @@ if(window.LATIHAN) (function(){
       var tarif={upah_bulan:3000000,upah_pembagi:173,listrik_per_kwh:1500,daya_ac_watt:400,lpg_per_tabung:200000,lpg_kg_per_tabung:12,gas_kg_per_jam:0.2};
       if(a==='update_customer_contact'){ ['no_wa','alamat'].forEach(function(k){ if(k in q){ KONTAK[k]=q[k]; ORDERS.forEach(function(x){x[k==='no_wa'?'kontak_wa':'kontak_alamat']=q[k]}); } }); return jawab(KONTAK); }
       if(a==='add_order'){ var nid='latihan_'+Date.now(); ORDERS.unshift(Object.assign({},q,{order_id:nid,prepared:false,paid:false,created_at:new Date().toISOString()})); return jawab({order_id:nid}); }
+      if(a==='set_foto') return jawab({foto:'latihan'});
+      if(a==='delete_foto') return jawab({});
       if(a==='set_hampers_paid'){ HORDERS.forEach(function(x){ if(x.id===q.id) x.paid=!!q.paid; }); return jawab({id:q.id,paid:!!q.paid}); }
       if(a==='set_hampers_prepared'){ HORDERS.forEach(function(x){ if(x.id===q.id) x.done=!!q.done; }); return jawab({id:q.id,done:!!q.done}); }
       if(a==='topup_saldo'){ SALDO+=Number(q.amount)||0; return jawab({customer_id:'c1'}); }
@@ -3787,13 +3789,14 @@ function renderMenuManage(){
           }
           return `
           <div class="menu-item-manage">
-            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
               ${stokMode ? availToggleActive : ''}
               <div ${idleMode ? `onclick="openEditMenuModal(${it.row})" style="cursor:pointer;"` : ''}${animateIn ? ' class="text-enter"' : (animateOut ? ' class="text-exit"' : '')}>
                 <div class="name">${escapeHtml(it.nama)}</div>
                 <div class="price">${rupiah(it.harga)}</div>
                 ${breakdownHtml}
               </div>
+              ${idleMode ? fotoKotak('menu', it.item_id, it.foto, it.nama) : ''}
             </div>
             ${stokMode ? (
               (isChild || isUnlimited) ? `<span class="${animateIn?'stepper-enter':''}" style="font-size:11px;color:var(--ink-soft);white-space:nowrap;">${isUnlimited ? 'unlimited' : 'ngikut induk'}</span>` : `
@@ -4659,12 +4662,6 @@ async function openWaParseSheet(){
   }
   if(!text || !text.trim()){
     document.getElementById('waParseBody').innerHTML = '<div class="scl-empty">Clipboard kosong — copy dulu teks order dari WhatsApp, baru pencet tombol ini lagi.</div>';
-    return;
-  }
-  // Pesan dari link page Hampers -> langsung ke form pesanan hampers (form itu sendiri jadi preview-nya).
-  if(/pesan hampers/i.test(text) && window.hampersFromWa){
-    tutupSemuaLayar(closeWaParseSheet);
-    setTimeout(() => window.hampersFromWa(text), 250); // tunggu history.go() selesai sebelum pushLayar lagi
     return;
   }
   waParseResult = matchParsedItems(parseWaOrderText(text));
@@ -5967,7 +5964,7 @@ async function publishMenuToLink(){
     // biar data yang nyampe ke Properties minimal & nggak nyeret info internal.
     const payload = selected.map(cat=>({
       kategori: cat.kategori,
-      items: cat.items.map(it=>({ nama: it.nama, harga: it.harga }))
+      items: cat.items.map(it=>{ const m = menuItems.find(x=>x.kategori===cat.kategori && x.nama===it.nama); const foto = m ? fotoNilai('menu', m.item_id, m.foto) : ''; return foto ? { nama: it.nama, harga: it.harga, foto } : { nama: it.nama, harga: it.harga }; })
     }));
     const result = await apiPost('publish_menu', { categories: payload, device_label: deviceLabel });
     // categories langsung dari payload yang baru aja dikirim — gak perlu nebak field balikan
@@ -7373,11 +7370,11 @@ const qAll = () => idbDo('readonly', st => st.getAll()).then(x => x || []);
 const qAdd = o => idbDo('readwrite', st => st.add(o));
 const qPut = o => idbDo('readwrite', st => st.put(o));
 const qDel = id => idbDo('readwrite', st => st.delete(id));
-async function resizeFoto(file){ // sisi panjang max 1280px, JPEG 0,8 -> base64 (CPU Worker + batas ukuran request)
+async function resizeFoto(file, maks = 1280){ // sisi panjang max 1280px, JPEG 0,8 -> base64 (CPU Worker + batas ukuran request)
   let bmp;
   try{ bmp = await createImageBitmap(file); }
   catch(e){ bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('format foto nggak didukung')); im.src = URL.createObjectURL(file); }); }
-  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  const k = Math.min(1, maks / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   if(bmp.close) bmp.close();
@@ -7715,7 +7712,7 @@ const sumHtml = p => { const laku = new Map(); let tot = 0;
 // salin periode: semua tahun +1 (29 Feb -> 28 Feb)
 const nextYear = iso => iso ? (Number(iso.slice(0,4)) + 1) + iso.slice(4).replace('-02-29','-02-28') : '';
 const nextName = n => /\b20\d\d\b/.test(n) ? n.replace(/\b20\d\d\b/g, y => Number(y) + 1) : (n + ' (salinan)').slice(0,60);
-const pkList = (p, own, tap) => p.pakets.length ? p.pakets.map(k => `<div class="hp-pk" data-kid="${esc(k.id)}"${tap && own ? ' data-act="editpaket" role="button" tabindex="0"' : ''}><div class="r"><span>${esc(k.nama)}</span><b>${rupiah(k.harga)}</b></div><div class="isi">${esc(isiTxt(k))}</div>${own && !tap ? `<div class="hp-act"><button type="button" class="hp-btn" data-act="editpaket">Ubah</button></div>` : ''}</div>`).join('') : '<div class="hp-hint" style="margin:8px 0 0">Belum ada paket.</div>';
+const pkList = (p, own, tap) => p.pakets.length ? p.pakets.map(k => `<div class="hp-pk" data-kid="${esc(k.id)}"${tap && own ? ' data-act="editpaket" role="button" tabindex="0"' : ''}>${own ? fotoKotak('paket', k.id, k.foto, k.nama) : ''}<div class="r"><span>${esc(k.nama)}</span><b>${rupiah(k.harga)}</b></div><div class="isi">${esc(isiTxt(k))}</div>${own && !tap ? `<div class="hp-act"><button type="button" class="hp-btn" data-act="editpaket">Ubah</button></div>` : ''}</div>`).join('') : '<div class="hp-hint" style="margin:8px 0 0">Belum ada paket.</div>';
 let det = null; // isi kertas detail periode: {pid, s:'pk'|'by'}
 function renderDet(){
   const p = det && H.periode.find(x => x.id === det.pid); if(!p) return;
@@ -7804,7 +7801,7 @@ async function copyPer(nama){
   t = find(await fresh()); if(!t) throw new Error('periode baru tidak ketemu');
   const have = new Set(t.pakets.map(k => k.nama + '|' + k.harga));
   for(const k of copyFrom.pakets){
-    if(!have.has(k.nama + '|' + k.harga)) await apiPost('save_hampers_paket', { id: '', periode_id: t.id, nama: k.nama, harga: k.harga, isi: k.isi });
+    if(!have.has(k.nama + '|' + k.harga)) await apiPost('save_hampers_paket', { id: '', periode_id: t.id, nama: k.nama, harga: k.harga, isi: k.isi, foto_dari: k.id });
   }
   copyState = null; await load(true); render(); kembaliLayar(); showToast('Periode disalin');
 }
@@ -7897,58 +7894,6 @@ function openOrd(o){
   if($('hpM').classList.contains('hidden')) load(true); // dibuka dari tab Order: segarkan paket di belakang
 }
 window.openHampersOrder = () => openOrd(null);
-// ---------- Auto Fill Form: pesan WhatsApp dari hampers.html -> isi form pesanan hampers ----------
-const BLN = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
-// Terima 2027-02-15, 15/2, 15-02-2027, 15 Feb, 15 februari 2027. Nggak kebaca -> '' (wajib diisi manual, jangan nebak).
-function waTgl(s){
-  let y, m, d, x;
-  if((x = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))){ y = +x[1]; m = +x[2]; d = +x[3]; }
-  else if((x = s.match(/\b(\d{1,2})\s*[\/.-]\s*(\d{1,2})(?:\s*[\/.-]\s*(\d{4}|\d{2}))?\b/))){ d = +x[1]; m = +x[2]; y = x[3] ? +x[3] : 0; }
-  else if((x = s.match(/\b(\d{1,2})\s*(jan|feb|mar|apr|mei|may|jun|jul|agu|agt|aug|sep|okt|oct|nov|des|dec)[a-z]*\.?\s*(\d{4})?/i))){
-    const k = x[2].toLowerCase(); d = +x[1]; y = x[3] ? +x[3] : 0;
-    m = BLN.indexOf(({ may: 'mei', agt: 'agu', aug: 'agu', oct: 'okt', dec: 'des' })[k] || k) + 1;
-  } else return '';
-  const today = todayISO();
-  const iso = yy => yy + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-  if(y && y < 100) y += 2000;
-  if(!y){ y = +today.slice(0, 4); if(iso(y) < today) y++; }
-  const t = new Date(iso(y) + 'T00:00:00Z');
-  return !isNaN(t) && t.toISOString().slice(0, 10) === iso(y) ? iso(y) : '';
-}
-window.hampersFromWa = async text => {
-  await load(true); // paket & harga terbaru; gagal/offline -> pakai cache
-  if(!runningPaketCount()){ openOrd(null); return; } // openOrd yang nampilin pesan "belum ada paket"
-  const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const field = label => { const x = text.match(new RegExp('^[ \\t]*' + label + '[ \\t]*:[ \\t]*(.*)$', 'im')); return x ? x[1].trim() : ''; };
-  const qty = {}, miss = [];
-  let per = null; // baris nama periode di pesan -> paket bernama sama dicari di periode itu dulu
-  text.split(/\r?\n/).forEach(raw => {
-    const line = raw.trim();
-    const head = running().find(p => norm(p.nama) === norm(line));
-    if(head){ per = head; return; }
-    const x = line.match(/^(\d+)\s*[x×]\s*(.+)$/i); if(!x) return;
-    const find = p => p.pakets.find(k => norm(k.nama) === norm(x[2]));
-    const k = (per && find(per)) || running().map(find).find(Boolean);
-    if(k) qty[k.id] = (qty[k.id] || 0) + Number(x[1]); else miss.push(x[1] + ' x ' + x[2]);
-  });
-  openOrd(null);
-  if(!ord) return;
-  ord.qty = qty; ord.per = 'all'; ord.tglTouched = true;
-  const tgl = waTgl(field('Tanggal kirim'));
-  $('hpOrdNama').value = field('Nama').slice(0, 80);
-  $('hpOrdTgl').value = tgl;
-  $('hpOrdNote').value = [field('Alamat'), miss.length ? 'BELUM MASUK: ' + miss.join(', ') : ''].filter(Boolean).join(' | ').slice(0, 500);
-  renderOrd();
-  let total = 0;
-  running().forEach(p => p.pakets.forEach(k => { total += k.harga * (qty[k.id] || 0); }));
-  const waTotal = Number(field('Total').replace(/\D/g, '')) || 0;
-  const warn = [];
-  if(miss.length) warn.push(miss.length + ' paket nggak ketemu (lihat Catatan)');
-  if(waTotal && waTotal !== total) warn.push('total beda dari chat (' + rupiah(waTotal) + ')');
-  if(!tgl) warn.push('isi Tanggal kirim');
-  if(!$('hpOrdNama').value) warn.push('isi Nama');
-  showToast(warn.length ? 'Cek dulu: ' + warn.join(', ') : 'Terisi dari WhatsApp, cek lalu Simpan');
-};
 // tanggal kirim bawaan = PO tutup periode (kalau terisi dan belum lewat). Banyak periode berjalan + filter "Semua" -> PO tutup terdekat.
 function defaultTgl(perId){
   const t = todayISO();
@@ -8325,6 +8270,61 @@ makeFmt(document.getElementById('discountValue'), true);
   b.onclick=function(){ var v=d.get.call(el); d.set.call(el, v.charAt(0)==='-'?v.slice(1):'-'+v); el.dispatchEvent(new Event('input',{bubbles:true})); };
   var row=document.createElement('div'); row.style.cssText='display:flex;gap:8px;align-items:stretch;margin-bottom:8px'; el.parentNode.insertBefore(row,el); row.appendChild(b); row.appendChild(el);
   b.style.cssText='flex:none;width:48px;margin:0;padding:0'; el.style.cssText+=';flex:1;min-width:0;margin:0';
+})();
+</script>
+<style>
+.fth{flex:0 0 48px;width:48px;height:48px;padding:0;margin-left:auto;margin-right:8px;border:1.5px dashed #C9C2B6;border-radius:10px;background:#fff;color:var(--jade);font-size:22px;overflow:hidden;cursor:pointer}
+.fth img{width:100%;height:100%;object-fit:cover;display:block}
+.hp-pk:has(>.fth){display:grid;grid-template-columns:48px 1fr;column-gap:10px}.hp-pk:has(>.fth)>*{grid-column:2}.hp-pk:has(>.fth)>.fth{grid-column:1;grid-row:1/span 3;margin:0}
+#fdlg{border:0;border-radius:16px;padding:0;width:min(320px,90vw);color:var(--ink);background:var(--surface)}#fdlg::backdrop{background:rgba(0,0,0,.45)}
+#fdlg .fin{padding:14px}#fdlg .fhd{display:flex;justify-content:space-between;align-items:center;gap:10px}#fdlg img{width:100%;border-radius:10px;display:block;margin:10px 0}
+#fdlg button,#fdlg label{display:inline-block;border:1px solid var(--border);background:var(--surface);color:inherit;border-radius:10px;padding:9px 14px;margin:4px 6px 0 0;font:600 14px 'DM Sans',sans-serif;cursor:pointer}
+#fdlg .fhd button{border:0;margin:0;padding:0 4px;font-size:24px}
+</style>
+<dialog id="fdlg" onclick="if(event.target===this)this.close()"></dialog>
+<script>
+// ==== FOTO menu & paket hampers ====
+(function(){
+  const lokal = {}; // foto yang baru diubah di sesi ini (sebelum GitHub Pages selesai deploy)
+  const data = {};  // nilai dari server
+  const nama = {};
+  const src = k => k in lokal ? lokal[k] : (data[k] ? 'https://heran-dika.github.io/shakies/' + data[k] : '');
+  const isi = (el, k) => { el.textContent = ''; const s = src(k); el.setAttribute('aria-label', (s ? 'Lihat foto ' : 'Tambah foto ') + nama[k]);
+    if(!s){ el.textContent = '+'; return; }
+    const m = new Image(); m.alt = ''; m.src = s; m.onerror = () => { el.textContent = '…'; }; el.append(m); };
+  window.fotoKotak = function(jenis, id, foto, judul){
+    const k = jenis + ':' + id; data[k] = foto || ''; nama[k] = judul;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'fth'; b.dataset.foto = k; isi(b, k);
+    b.setAttribute('onclick', 'fotoKlik(event,this.dataset.foto)');
+    return b.outerHTML;
+  };
+  window.fotoNilai = (jenis, id, foto) => { const k = jenis + ':' + id; return k in lokal ? (lokal[k] ? data[k] : '') : (foto || ''); };
+  const cat = () => document.querySelectorAll('.fth').forEach(el => isi(el, el.dataset.foto));
+  async function kirim(k, file){
+    const [jenis, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+    try{
+      showToast(file ? 'Mengunggah foto…' : 'Menghapus foto…');
+      if(file){
+        const b64 = await window.rsResizeFoto(file, 480);
+        const r = await apiPost('set_foto', { jenis, id, data: b64 });
+        data[k] = r.foto; lokal[k] = 'data:image/jpeg;base64,' + b64;
+      } else { await apiPost('delete_foto', { jenis, id }); data[k] = ''; lokal[k] = ''; }
+      if(jenis === 'menu'){ const m = menuItems.find(x => x.item_id === id); if(m){ m.foto = data[k]; saveMenuCache(menuItems); } }
+      cat(); showToast(file ? 'Foto tersimpan' : 'Foto dihapus');
+    } catch(e){ showToast('Gagal: ' + e.message); }
+  }
+  function pilih(k){ const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { if(i.files[0]) kirim(k, i.files[0]); }; i.click(); }
+  window.fotoKlik = function(ev, k){
+    ev.stopPropagation();
+    if(!src(k)) return pilih(k);
+    const d = document.getElementById('fdlg');
+    d.innerHTML = '<div class="fin"><div class="fhd"><b></b><button type="button" data-x aria-label="Tutup">&times;</button></div><img alt=""><button type="button" data-g>Ganti foto</button><button type="button" data-h>Hapus</button></div>';
+    d.querySelector('b').textContent = nama[k]; d.querySelector('img').src = src(k);
+    d.querySelector('[data-x]').onclick = () => d.close();
+    d.querySelector('[data-g]').onclick = () => { d.close(); pilih(k); };
+    d.querySelector('[data-h]').onclick = () => { d.close(); kirim(k, null); };
+    d.showModal();
+  };
 })();
 </script>
 </body>
