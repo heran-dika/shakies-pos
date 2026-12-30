@@ -5364,14 +5364,14 @@ function rerenderRiwayatHampers(){
 function hampersRiwayatCardHtml(o){
   return `<div class="order-card ${o.paid?'paid':'unpaid'}" data-order-id="${o.order_id}" data-hampers="1">
       <div class="top-row">
-        <div style="flex:1;">
+        <div onclick="hampersStruk('${o.hid}')" style="flex:1;">
           <div class="cust">${escapeHtml(o.customer_name)}</div>
-          <span class="badge" style="background:var(--chili-tint);color:var(--pink-deep);">🎁 Hampers</span>
+          <span class="badge" style="background:var(--chili-tint);color:var(--pink-deep);">🎁 ${escapeHtml(o.periode || 'Hampers')}</span>
           <span class="badge" style="background:var(--gold-tint);color:var(--gold);">${formatDateShort(o.delivery_date)}</span>
         </div>
         <button class="pay-toggle ${o.paid?'paid':''}" onclick="hampersTogglePaid('${o.hid}')">${o.paid?'✓ Lunas':'Belum Lunas'}</button>
       </div>
-      <div class="items-list">${o.items_html}</div>
+      <div class="items-list" onclick="hampersStruk('${o.hid}')">${o.items_html}</div>
       <div class="bottom-row"><span class="price">${rupiah(o.total)}</span><span class="prep-status">
           <button class="edit-icon-btn" onclick="event.stopPropagation(); hampersEdit('${o.hid}')" aria-label="Edit pesanan hampers">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
@@ -5429,6 +5429,7 @@ function receiptRefCode(orderId){ return String(orderId).replace(/[^a-zA-Z0-9]/g
 // kalau belum lunas & ada saldo: saldo tersedia, dan kalau kurang, kurangnya berapa.
 // Saldo 0 / customer tanpa saldo -> gak ada baris apa-apa (saldoStatusFor balikin null).
 function receiptSaldoEntries(o){
+  if(o.hampers) return []; // hampers tidak bisa dibayar pakai saldo
   const s = saldoStatusFor(o);
   if(!s) return [];
   if(s.kind === 'paid' || s.kind === 'reserved'){
@@ -5452,7 +5453,7 @@ function receiptSaldoRowsHtml(o){
 function buildReceiptImageHTML(o){
   const logoSrc = document.querySelector('#shareKertasScreen .km-logo img')?.src || '';
   const itemsRows = (o.items||[]).map(i=>`
-    <div class="receipt-row"><span>${escapeHtml(i.name)} x${i.qty} @${rupiah(i.price)}</span><span>${rupiah(i.qty*i.price)}</span></div>
+    <div class="receipt-row"><span>${escapeHtml(i.name)} x${i.qty} @${rupiah(i.price)}</span><span>${rupiah(i.qty*i.price)}</span></div>${i.isi ? `<div style="font-size:11px;color:var(--ink-soft);margin:-1px 0 5px;">Isi per paket: ${escapeHtml(i.isi)}</div>` : ''}
   `).join('');
   const shippingRow = o.shipping_fee ? `<div class="receipt-row"><span>Ongkir</span><span>${rupiah(o.shipping_fee)}</span></div>` : '';
   const itemsTotalForReceipt = (o.items||[]).reduce((s,i)=>s+(i.price*i.qty),0);
@@ -5498,7 +5499,10 @@ function openReceiptView(orderId){
     if(snap){ mergeSearchResultsIntoAllOrders([snap]); order = allOrders.find(o=>o.order_id===orderId); }
   }
   if(!order) return; // sengaja tanpa toast: struk harus instan. Kasus ini cuma kalau card-nya sendiri belum punya datanya sama sekali.
-  currentReceiptOrderId = orderId;
+  showReceipt(order);
+}
+function showReceipt(order){
+  currentReceiptOrderId = order.order_id;
   currentReceiptOrder = order;
   document.getElementById('receiptImageArea').innerHTML = buildReceiptImageHTML(order);
   document.getElementById('receiptBankArea').innerHTML = buildReceiptBankHTML();
@@ -5660,6 +5664,7 @@ function generateReceiptText(o){
   (o.items||[]).forEach(i=>{
     lines.push(i.name);
     lines.push(`  ${i.qty} x ${rupiah(i.price)} = ${rupiah(i.qty*i.price)}`);
+    if(i.isi) lines.push('  Isi per paket: ' + i.isi);
   });
   if(o.discount_type && o.discount_value){
     const itemsTotalTxt = (o.items||[]).reduce((s,i)=>s+(i.price*i.qty),0);
@@ -7670,7 +7675,7 @@ function orderCard(o, inPrep){
     <div class="hp-top"><div class="hp-nm"${inPrep ? ' data-act="editprep" role="button"' : ''}>${esc(o.nama)}${[...new Set(o.lines.map(l => l.periode_id))].map(p => perName(p) ? `<span class="hp-tag">${esc(perName(p))}</span>` : '').join('')}</div><div class="hp-tot">${rupiah(o.total)}</div><div class="check-toggle ${o.done ? 'checked' : ''}" data-act="done" role="checkbox" aria-checked="${o.done ? 'true' : 'false'}" aria-label="Sudah dikerjakan"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></div></div>
     ${o.lines.map((l, i) => `<div class="hp-ln" data-act="isi" data-i="${i}" role="button">${l.qty} &times; ${esc(l.label)}</div>`).join('')}
     ${o.note ? `<div class="hp-note">📝 ${esc(o.note)}</div>` : ''}
-    ${inPrep ? '' : '<div class="hp-act"><button type="button" class="hp-btn" data-act="edit">Edit</button><button type="button" class="hp-btn danger" data-act="del">Hapus</button></div>'}
+    ${inPrep ? '' : '<div class="hp-act"><button type="button" class="hp-btn" data-act="edit">Edit</button><button type="button" class="hp-btn danger" data-act="del">Hapus</button><button type="button" class="hp-btn" data-act="struk" aria-label="Keluarkan struk" title="Struk"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M5 3v18l2.5-1.5L10 21l2-1.5 2 1.5 2.5-1.5L19 21V3l-2.5 1.5L14 3l-2 1.5L10 3 7.5 4.5Z"/><path d="M9 9h6M9 13h6"/></svg></button></div>'}
   </div>`;
 }
 
@@ -7740,6 +7745,7 @@ const hpClick = e => {
   switch(b.dataset.act){
     case 'neworder': openOrd(null); break;
     case 'paid': window.hampersTogglePaid(b.dataset.oid); break;
+    case 'struk': window.hampersStruk(card.dataset.oid); break;
     case 'fold': unfold.has(per.dataset.pid) ? unfold.delete(per.dataset.pid) : unfold.add(per.dataset.pid); render(); break;
     case 'past': showPast = !showPast; render(); break;
     case 'edit': openOrd(H.orders.find(o => o.id === card.dataset.oid)); break;
@@ -8004,6 +8010,11 @@ async function setPaid(id, paid){
   catch(e){ const c = get(); if(c) c.paid = old; saveCache(); rerender(); showToast('Gagal simpan status bayar: ' + e.message); }
   finally{ inflightPaid.delete(id); }
 }
+window.hampersStruk = id => {
+  const o = H.orders.find(x => x.id === id); if(!o){ showToast('Pesanan hampers nggak ketemu, refresh dulu.'); return; }
+  showReceipt({ hampers: true, order_id: 'H:' + o.id, customer_name: o.nama, delivery_date: o.tgl, paid: !!o.paid, total: o.total,
+    items: o.lines.map(l => ({ name: l.label + (perName(l.periode_id) ? ' (' + perName(l.periode_id) + ')' : ''), qty: l.qty, price: l.harga, isi: isiTxt(l) })) });
+};
 window.hampersTogglePaid = id => { const o = H.orders.find(x => x.id === id); if(o) setPaid(id, !o.paid); };
 // Isi hampers sebagai "item pesanan" biasa — dipakai hitungan stok (Prep/Tersedia) di computeDemandBy*.
 window.hampersStockItems = dates => {
@@ -8026,7 +8037,7 @@ window.hampersRiwayat = (search, from, to) => {
     if(to && o.tgl > to) return false;
     return true;
   }).map(o => ({
-    hampers: true, order_id: 'H:' + o.id, hid: o.id, customer_name: o.nama, delivery_date: o.tgl, paid: !!o.paid, total: o.total, prepared: !!o.done,
+    hampers: true, periode: [...new Set(o.lines.map(l => perName(l.periode_id)).filter(Boolean))].join(', '), order_id: 'H:' + o.id, hid: o.id, customer_name: o.nama, delivery_date: o.tgl, paid: !!o.paid, total: o.total, prepared: !!o.done,
     items_html: o.lines.map(l => `<div class="hp-rw-ln"><b>${l.qty} &times; ${esc(l.label)}</b><div class="hp-isi-sm">${esc(isiTxt(l) || 'isi tidak tercatat')}</div></div>`).join('') + (o.note ? `<div class="hnote">📝 ${esc(o.note)}</div>` : ''),
   }));
 };
